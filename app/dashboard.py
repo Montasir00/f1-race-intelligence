@@ -7,13 +7,19 @@ All analytical logic lives in ``src/f1_analysis``; this file only wires UI
 controls to those functions and renders the returned tables and figures.
 """
 
+import os
 import sys
+import tempfile
 from pathlib import Path
+
+os.environ.setdefault("MPLCONFIGDIR", tempfile.gettempdir())
 
 SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st

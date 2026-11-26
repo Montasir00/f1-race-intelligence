@@ -2,11 +2,20 @@
 
 Every function returns a Figure and never calls ``plt.show()``, so the same
 code works in Jupyter (figures display inline) and in Streamlit (``st.pyplot``).
-The Matplotlib backend is NOT forced here: Jupyter/Streamlit choose it.
+Outside an IPython/Jupyter kernel, the headless ``Agg`` backend is used so
+Matplotlib never opens Tkinter GUI windows inside Streamlit worker threads.
 """
 
+import os
+import sys
+import tempfile
 from typing import Optional
 
+os.environ.setdefault("MPLCONFIGDIR", tempfile.gettempdir())
+import matplotlib
+
+if "ipykernel" not in sys.modules:
+    matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd

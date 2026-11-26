@@ -66,3 +66,14 @@ def test_plotly_charts_return_traces():
     })
     pts_fig = create_season_points_chart(season_df)
     assert len(pts_fig.data) == 2
+
+
+def test_streamlit_dashboard_renders_without_exception():
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+
+    dashboard_path = Path(__file__).resolve().parents[1] / "app" / "dashboard.py"
+    at = AppTest.from_file(dashboard_path).run(timeout=25)
+    assert len(at.exception) == 0
+    assert len(at.title) == 1
+
