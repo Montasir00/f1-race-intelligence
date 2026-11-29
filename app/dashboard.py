@@ -41,6 +41,7 @@ from f1_analysis.analysis.tyre_analysis import (
     compute_compound_degradation,
     compute_driver_stint_summary,
 )
+from f1_analysis.config import RAW_DATA_DIR
 from f1_analysis.data.api_client import DataFetchError
 from f1_analysis.data.data_loader import F1DataLoader
 from f1_analysis.pipeline import RaceDataset, build_race_dataset
@@ -56,14 +57,13 @@ from f1_analysis.visualization.charts import (
 
 st.set_page_config(
     page_title="F1 Race Intelligence | UNIMI",
-    page_icon="🏎️",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-st.title("🏎️ F1 Race Intelligence")
+st.title("F1 Race Intelligence")
 st.caption(
-    "Box, Box — Formula 1 Race Analytics | Master's in Data Science, University of Milan (UNIMI)"
+    "Box, Box - Formula 1 Race Analytics | Master's in Data Science, University of Milan (UNIMI)"
 )
 
 
@@ -108,6 +108,25 @@ def cached_season_points(year: int, rounds: tuple[int, ...]) -> pd.DataFrame:
     return compute_season_constructor_points(F1DataLoader(), year, list(rounds))
 
 
+def available_cached_rounds(year: int) -> tuple[int, ...]:
+    """Return sorted round numbers that already have cached race results on disk.
+
+    Args:
+        year: Season year.
+
+    Returns:
+        Tuple of cached round numbers for the season.
+    """
+    prefix = f"jolpica_{year}_round_"
+    suffix = "_results.json"
+    rounds = []
+    for path in RAW_DATA_DIR.glob(f"{prefix}*{suffix}"):
+        middle = path.name[len(prefix) : -len(suffix)]
+        if middle.isdigit():
+            rounds.append(int(middle))
+    return tuple(sorted(rounds))
+
+
 # Sidebar controls
 st.sidebar.header("Grand Prix Selection")
 selected_year = st.sidebar.selectbox("Season", [2024, 2023], index=0)
@@ -120,7 +139,7 @@ except DataFetchError:
 if not calendar_df.empty:
     round_options = calendar_df["round"].tolist()
     labels = {
-        int(r["round"]): f"R{int(r['round']):02d} — {r['race_name']}"
+        int(r["round"]): f"R{int(r['round']):02d} - {r['race_name']}"
         for _, r in calendar_df.iterrows()
     }
     selected_round = st.sidebar.selectbox(
@@ -171,12 +190,12 @@ race_title = ds.info.get("race_name", f"Round {selected_round}")
 circuit_name = ds.info.get("circuit", "")
 
 tab_overview, tab_driver, tab_tyre, tab_pit, tab_dynamics, tab_teams = st.tabs([
-    "🏁 Race Overview",
-    "🏎️ Driver Pace",
-    "🛞 Tyre Degradation",
-    "🛑 Pit Strategy",
-    "📈 Race Dynamics",
-    "🏆 Constructors",
+    "Race Overview",
+    "Driver Pace",
+    "Tyre Degradation",
+    "Pit Strategy",
+    "Race Dynamics",
+    "Constructors",
 ])
 
 with tab_overview:
@@ -234,7 +253,7 @@ with tab_driver:
     plt.close(fig_pace)
 
     pace_metrics = compute_driver_pace_metrics(df_laps, use_fuel_corrected=use_fuel_corrected)
-    st.dataframe(pace_metrics, width="stretch", hide_index=True)
+    st.dataframe(pace_metrics.round(3), width="stretch", hide_index=True)
 
     st.subheader("Teammate Head-to-Head Comparison")
     st.caption(
@@ -244,7 +263,12 @@ with tab_driver:
     )
     teammates = compare_teammates(df_laps, df_results, use_fuel_corrected=use_fuel_corrected)
     if not teammates.empty:
-        st.dataframe(teammates, width="stretch", hide_index=True)
+        teammates_display = teammates.copy()
+        num_cols = ["driver_1_median_sec", "driver_2_median_sec", "delta_sec"]
+        teammates_display[num_cols] = teammates_display[num_cols].round(3)
+        p_cols = ["welch_t_p_value", "mannwhitney_p_value"]
+        teammates_display[p_cols] = teammates_display[p_cols].round(4)
+        st.dataframe(teammates_display, width="stretch", hide_index=True)
     else:
         st.info("Insufficient representative laps for teammate comparison.")
 
@@ -261,7 +285,7 @@ with tab_tyre:
 
     deg_summary = compute_compound_degradation(df_laps, use_fuel_corrected=use_fuel_corrected)
     if not deg_summary.empty:
-        st.dataframe(deg_summary, width="stretch", hide_index=True)
+        st.dataframe(deg_summary.round(4), width="stretch", hide_index=True)
         fig_deg = plot_tyre_degradation(df_laps, use_fuel_corrected=use_fuel_corrected)
         st.pyplot(fig_deg)
         plt.close(fig_deg)
@@ -271,20 +295,20 @@ with tab_tyre:
     st.subheader("Individual Driver Stint Summary")
     stint_summary = compute_driver_stint_summary(df_laps, use_fuel_corrected=use_fuel_corrected)
     if not stint_summary.empty:
-        st.dataframe(stint_summary, width="stretch", hide_index=True)
+        st.dataframe(stint_summary.round(3), width="stretch", hide_index=True)
 
 with tab_pit:
     st.subheader("Pit-Lane Time & Stint Strategy Summary")
     st.caption(
         "Jolpica reports total pit-lane transit time (pit entry to pit exit), not stationary jack time. "
-        "Stops exceeding 2× the race median (e.g. red-flag periods or wing repairs) are flagged as anomalous."
+        "Stops exceeding 2x the race median (e.g. red-flag periods or wing repairs) are flagged as anomalous."
     )
     if not df_pitstops.empty:
         pit_summary = compute_pit_stop_summary(df_pitstops, df_results)
         fig_pit = plot_pit_stop_times(pit_summary)
         st.pyplot(fig_pit)
         plt.close(fig_pit)
-        st.dataframe(pit_summary, width="stretch", hide_index=True)
+        st.dataframe(pit_summary.round(3), width="stretch", hide_index=True)
 
         st.subheader("Observed Strategy vs. Classification")
         strat_df = strategy_vs_result(df_pitstops, df_results, df_laps)
@@ -302,7 +326,31 @@ with tab_pit:
             defender = c2.selectbox("Defender (pitted later)", drivers_list, index=0)
             stop_num = c3.number_input("Stop Number", min_value=1, max_value=5, value=1)
             uc = analyze_undercut(df_laps, df_pitstops, attacker, defender, int(stop_num))
-            st.json(uc)
+
+            if uc["undercut_worked"] is None:
+                a_lap = uc["attacker_pit_lap"]
+                d_lap = uc["defender_pit_lap"]
+                if pd.notna(a_lap) and pd.notna(d_lap) and a_lap >= d_lap:
+                    st.info(
+                        f"On stop {int(stop_num)}, {attacker} pitted on lap {int(a_lap)} "
+                        f"while {defender} pitted on lap {int(d_lap)}. "
+                        "Select an attacker who pitted on an earlier lap than the defender."
+                    )
+                else:
+                    st.info("No valid undercut comparison available for this pair and stop number.")
+            else:
+                m1, m2, m3, m4 = st.columns(4)
+                m1.metric(
+                    "Pit Laps (Attacker / Defender)",
+                    f"L{int(uc['attacker_pit_lap'])} vs L{int(uc['defender_pit_lap'])}",
+                )
+                m2.metric("Gap Before Stop", f"{uc['gap_before_sec']:+.3f} s")
+                m3.metric("Gap After Stop", f"{uc['gap_after_sec']:+.3f} s")
+                m4.metric(
+                    "Net Time Gain",
+                    f"{uc['net_gain_sec']:+.3f} s",
+                    delta="Position gained" if uc["undercut_worked"] else "No overtake",
+                )
     else:
         st.info("No pit-stop records found for this race.")
 
@@ -329,18 +377,22 @@ with tab_teams:
         fig_team = plot_constructor_pace(team_pace)
         st.pyplot(fig_team)
         plt.close(fig_team)
-        st.dataframe(team_pace, width="stretch", hide_index=True)
+        st.dataframe(team_pace.round(3), width="stretch", hide_index=True)
 
     st.subheader("Race Points Summary by Constructor")
     team_points = compute_constructor_points_summary(df_results)
     st.dataframe(team_points, width="stretch", hide_index=True)
 
     st.subheader("Multi-Round Constructor Points Trend")
-    max_r = int(selected_round)
-    default_rounds = tuple(range(1, max(2, min(max_r + 1, 4))))
-    try:
-        season_pts = cached_season_points(int(selected_year), default_rounds)
-        if not season_pts.empty:
-            st.plotly_chart(create_season_points_chart(season_pts), width="stretch")
-    except DataFetchError:
-        st.info("Additional rounds not cached locally for multi-round trend.")
+    cached_rounds = available_cached_rounds(int(selected_year))
+    if int(selected_round) not in cached_rounds:
+        cached_rounds = tuple(sorted((*cached_rounds, int(selected_round))))
+    if len(cached_rounds) >= 2:
+        try:
+            season_pts = cached_season_points(int(selected_year), cached_rounds)
+            if not season_pts.empty:
+                st.plotly_chart(create_season_points_chart(season_pts), width="stretch")
+        except DataFetchError:
+            st.info("Could not load multi-round constructor trend.")
+    else:
+        st.info("Cache at least 2 rounds of this season to view the multi-round points trend.")
