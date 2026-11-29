@@ -1,4 +1,4 @@
-"""Module A - driver pace and consistency."""
+"""Module A — driver pace, consistency, and teammate comparison analytics."""
 
 import logging
 
@@ -16,14 +16,21 @@ def compute_driver_pace_metrics(
     use_fuel_corrected: bool = False,
     only_representative: bool = True,
 ) -> pd.DataFrame:
-    """Per-driver pace statistics.
+    """Compute parametric and non-parametric pace and consistency statistics per driver.
 
-    Columns: driver_id, total_laps, representative_laps, mean_lap_sec,
-    median_lap_sec, std_lap_sec (sample, ddof=1), iqr_lap_sec, fastest_lap_sec,
-    gap_to_fastest_sec (median vs. the best median).
+    Median and Interquartile Range (IQR) are preferred for primary pace and consistency
+    rankings because lap-time distributions are right-skewed by traffic and small delays.
 
-    Median and IQR are preferred for comparisons because lap-time
-    distributions are right-skewed (traffic, mistakes).
+    Args:
+        df_laps: Lap DataFrame containing ``['driver_id', 'lap_time_sec']``.
+        use_fuel_corrected: If True, evaluate ``fuel_corrected_lap_sec`` when present.
+        only_representative: If True, restrict calculations to representative racing laps.
+
+    Returns:
+        DataFrame sorted by ``median_lap_sec`` ascending with columns:
+        ``['driver_id', 'total_laps', 'representative_laps', 'mean_lap_sec',
+        'median_lap_sec', 'std_lap_sec', 'iqr_lap_sec', 'fastest_lap_sec',
+        'gap_to_fastest_sec']``.
     """
     require_columns(df_laps, ["driver_id", "lap_time_sec"], "df_laps")
     col = pace_column(df_laps, use_fuel_corrected)
@@ -41,9 +48,11 @@ def compute_driver_pace_metrics(
         "iqr_lap_sec": grouped.quantile(0.75) - grouped.quantile(0.25),
         "fastest_lap_sec": grouped.min(),
     })
-    summary.insert(0, "total_laps", df_laps.groupby("driver_id").size().reindex(summary.index))
+    total_counts = df_laps.groupby("driver_id").size().reindex(summary.index)
+    summary.insert(0, "total_laps", total_counts)
     summary = summary.sort_values("median_lap_sec").reset_index()
-    summary["gap_to_fastest_sec"] = summary["median_lap_sec"] - summary["median_lap_sec"].iloc[0]
+    fastest_med = summary["median_lap_sec"].iloc[0]
+    summary["gap_to_fastest_sec"] = summary["median_lap_sec"] - fastest_med
     return summary
 
 
@@ -54,16 +63,27 @@ def compare_teammates(
     min_laps: int = 5,
     alpha: float = 0.05,
 ) -> pd.DataFrame:
-    """Compare the two drivers of each constructor.
+    """Compare representative race pace between the two drivers of each constructor.
 
-    Reports the median delta plus Welch's t-test and the Mann-Whitney U test.
+    Reports the median lap-time difference alongside Welch's two-sample t-test
+    and the non-parametric Mann-Whitney U test.
 
-    Statistical caveat (important): both tests assume independent observations.
-    Consecutive laps are autocorrelated (tyre wear, fuel, traffic) and teammates
-    may run different strategies, so p-values are optimistic. Treat them as a
-    descriptive indication, not proof of a pace difference.
+    Statistical caveat: both tests assume independent observations. Consecutive
+    laps within a stint are autocorrelated (tyre wear, fuel mass, traffic) and
+    teammates may run different tyre compounds, so p-values are optimistic.
 
-    ``delta_sec`` = median(driver_1) - median(driver_2); negative means driver_1 faster.
+    Args:
+        df_laps: Lap DataFrame containing ``['driver_id', 'lap_time_sec']``.
+        df_results: Race classification DataFrame with ``['driver_id', 'constructor_id',
+            'constructor_name', 'position']``.
+        use_fuel_corrected: If True, compare ``fuel_corrected_lap_sec``.
+        min_laps: Minimum representative laps required per driver to run a comparison.
+        alpha: Significance threshold applied to the Mann-Whitney p-value.
+
+    Returns:
+        DataFrame with one row per constructor detailing median pace for each driver,
+        ``delta_sec`` (negative means ``driver_1`` is faster), ``faster_driver``,
+        ``welch_t_p_value``, ``mannwhitney_p_value``, and ``significant_at_alpha``.
     """
     require_columns(df_laps, ["driver_id", "lap_time_sec"], "df_laps")
     if df_results.empty or df_laps.empty:

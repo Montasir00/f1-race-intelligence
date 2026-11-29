@@ -1,12 +1,12 @@
-"""End-to-end loading + preprocessing for one race.
+"""End-to-end loading and preprocessing pipeline for a single Grand Prix.
 
-Used by both the notebook and the Streamlit dashboard, so the preparation
-logic exists in exactly one place.
+Shared by the Jupyter notebook, CLI downloader, and Streamlit dashboard so that
+data preparation exists in a single module.
 """
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -24,31 +24,51 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class RaceDataset:
-    """All tables for one race. ``laps`` is the analytical lap-level table."""
+    """Container holding all normalized and cleaned tables for one Grand Prix.
 
-    info: Dict[str, Any]
+    Attributes:
+        info: Dictionary of race metadata (season, round, race_name, date, circuit).
+        results: Final classification DataFrame.
+        laps: Cleaned, fuel-corrected, and stint-enriched lap-level DataFrame.
+        pitstops: Pit-stop records DataFrame.
+        stints: Raw OpenF1 tyre stints DataFrame.
+        openf1_session_key: Matched OpenF1 session key, or None if unavailable.
+        notes: Diagnostic messages describing any missing optional data.
+    """
+
+    info: dict[str, Any]
     results: pd.DataFrame
     laps: pd.DataFrame
     pitstops: pd.DataFrame
     stints: pd.DataFrame
-    openf1_session_key: Optional[int]
-    notes: list = field(default_factory=list)
+    openf1_session_key: int | None
+    notes: list[str] = field(default_factory=list)
 
 
-def build_race_dataset(year: int, round_num: int, loader: Optional[F1DataLoader] = None) -> RaceDataset:
-    """Load Jolpica (+ OpenF1 stints when available) and run the cleaning pipeline.
+def build_race_dataset(
+    year: int,
+    round_num: int,
+    loader: F1DataLoader | None = None,
+) -> RaceDataset:
+    """Load Jolpica and OpenF1 data for one race and execute the cleaning pipeline.
 
-    Missing OpenF1 data does not stop the pipeline: tyre columns stay NaN and a
-    note is added explaining why.
+    Args:
+        year: Formula 1 season year.
+        round_num: Championship round number.
+        loader: Optional ``F1DataLoader`` instance.
+
+    Returns:
+        Populated ``RaceDataset`` containing results, cleaned laps, pit stops, and stints.
     """
     loader = loader or F1DataLoader()
-    notes = []
+    notes: list[str] = []
     info = loader.load_race_info(year, round_num)
     results = loader.load_race_results(year, round_num)
     laps_raw = loader.load_race_laps(year, round_num)
     pitstops = loader.load_pit_stops(year, round_num)
 
-    session_key, stints = None, pd.DataFrame()
+    session_key: int | None = None
+    stints = pd.DataFrame()
     if year < 2023:
         notes.append("OpenF1 has no data before 2023: tyre analysis unavailable.")
     else:
@@ -58,7 +78,7 @@ def build_race_dataset(year: int, round_num: int, loader: Optional[F1DataLoader]
                 stints = loader.load_openf1_stints(session_key)
             else:
                 notes.append("No matching OpenF1 race session found: tyre analysis unavailable.")
-        except Exception as exc:  # network / API problems must not break Jolpica analysis
+        except Exception as exc:
             logger.warning("OpenF1 unavailable: %s", exc)
             notes.append(f"OpenF1 request failed ({exc}): tyre analysis unavailable.")
 
@@ -74,11 +94,19 @@ def build_race_dataset(year: int, round_num: int, loader: Optional[F1DataLoader]
     return RaceDataset(info, results, laps, pitstops, stints, session_key, notes)
 
 
-def save_processed(dataset: RaceDataset) -> Dict[str, str]:
-    """Write the processed tables to ``data/processed`` as CSV and return the paths."""
+def save_processed(dataset: RaceDataset) -> dict[str, str]:
+    """Export the processed tables of a RaceDataset to ``data/processed/`` as CSV files.
+
+    Args:
+        dataset: Completed ``RaceDataset`` to persist.
+
+    Returns:
+        Dictionary mapping table name (``'results'``, ``'laps'``, ``'pitstops'``,
+        ``'stints'``) to its written file path string.
+    """
     PROCESSED_DATA_DIR.mkdir(parents=True, exist_ok=True)
     tag = f"{dataset.info.get('season')}_round_{dataset.info.get('round')}"
-    paths = {}
+    paths: dict[str, str] = {}
     for name in ("results", "laps", "pitstops", "stints"):
         df = getattr(dataset, name)
         if not df.empty:

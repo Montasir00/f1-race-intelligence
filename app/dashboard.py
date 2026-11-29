@@ -71,16 +71,42 @@ st.caption(
 
 @st.cache_data(show_spinner=False)
 def cached_calendar(year: int) -> pd.DataFrame:
+    """Load and cache the season calendar for ``year``.
+
+    Args:
+        year: Formula 1 season year.
+
+    Returns:
+        DataFrame of Grand Prix rounds for the season.
+    """
     return F1DataLoader().load_season_calendar(year)
 
 
 @st.cache_data(show_spinner=False)
 def cached_race_dataset(year: int, round_num: int) -> RaceDataset:
+    """Build and cache the full cleaned RaceDataset for ``(year, round_num)``.
+
+    Args:
+        year: Formula 1 season year.
+        round_num: Championship round number.
+
+    Returns:
+        Populated ``RaceDataset`` instance.
+    """
     return build_race_dataset(year, round_num)
 
 
 @st.cache_data(show_spinner=False)
 def cached_season_points(year: int, rounds: tuple[int, ...]) -> pd.DataFrame:
+    """Compute and cache cumulative constructor points across ``rounds``.
+
+    Args:
+        year: Formula 1 season year.
+        rounds: Tuple of round numbers to include.
+
+    Returns:
+        Long-format DataFrame of cumulative points by constructor.
+    """
     return compute_season_constructor_points(F1DataLoader(), year, list(rounds))
 
 

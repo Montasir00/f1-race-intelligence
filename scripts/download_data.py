@@ -20,7 +20,15 @@ from f1_analysis.pipeline import build_race_dataset, save_processed  # noqa: E40
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    """Parse CLI arguments, download and cache requested rounds, and write processed CSVs.
+
+    Returns:
+        Exit code ``0`` if all requested rounds succeeded, or ``1`` if any failed.
+    """
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--year", type=int, required=True)
     parser.add_argument("--rounds", type=int, nargs="+", required=True)
     args = parser.parse_args()
@@ -44,8 +52,13 @@ def main() -> int:
         n_tyre = int(ds.laps["compound"].notna().sum()) if "compound" in ds.laps else 0
         logging.info(
             "%s %s: %d results, %d laps (%d with tyre data), %d pit stops, OpenF1 session %s",
-            args.year, ds.info.get("race_name"), len(ds.results), len(ds.laps), n_tyre,
-            len(ds.pitstops), ds.openf1_session_key,
+            args.year,
+            ds.info.get("race_name"),
+            len(ds.results),
+            len(ds.laps),
+            n_tyre,
+            len(ds.pitstops),
+            ds.openf1_session_key,
         )
         for note in ds.notes:
             logging.warning(note)

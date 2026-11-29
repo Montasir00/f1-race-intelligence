@@ -1,7 +1,7 @@
-"""Module B - tyre degradation.
+"""Module B — within-stint tyre degradation modeling.
 
-Degradation is estimated *within stints* so that differences between cars and
-drivers do not leak into the slope (a pooled regression would mix them).
+Degradation is estimated within driver stints so that car-performance differences
+between constructors do not confound compound slopes (Simpson's paradox).
 """
 
 import logging
@@ -16,8 +16,9 @@ logger = logging.getLogger(__name__)
 
 
 def _prepare(df: pd.DataFrame, use_fuel_corrected: bool) -> tuple[pd.DataFrame, str]:
-    """Representative laps with known compound, stint and tyre age."""
-    require_columns(df, ["driver_id", "compound", "stint_number", "tyre_age", "lap_time_sec"], "df_laps")
+    """Return representative laps with valid compound, stint, and tyre age."""
+    req = ["driver_id", "compound", "stint_number", "tyre_age", "lap_time_sec"]
+    require_columns(df, req, "df_laps")
     col = pace_column(df, use_fuel_corrected)
     laps = representative_laps(df)
     laps = laps[laps[col].notna() & laps["tyre_age"].notna() & laps["compound"].notna()]
@@ -30,19 +31,25 @@ def compute_compound_degradation(
     min_stint_laps: int = 5,
     use_fuel_corrected: bool = True,
 ) -> pd.DataFrame:
-    """Within-stint (fixed-effects) degradation slope per compound.
+    """Estimate the within-stint (fixed-effects) degradation rate per tyre compound.
 
-    For every stint s (driver + stint number) we subtract the stint means:
-        y' = lap_time - mean_s(lap_time),  x' = tyre_age - mean_s(tyre_age)
-    then fit y' = beta * x' by OLS (scipy.stats.linregress) on all stints of a
-    compound. beta is the average seconds lost per extra lap of tyre age,
-    comparing each car only with itself.
+    For each driver stint s = (driver_id, stint_number), the stint mean is subtracted:
+        y' = lap_time - mean_s(lap_time),   x' = tyre_age - mean_s(tyre_age)
+    Ordinary Least Squares (`scipy.stats.linregress`) is then fitted on (x', y')
+    for each compound. The slope represents the average seconds lost per additional
+    lap of tyre age when comparing each car strictly against itself within a stint.
 
-    Caveats: p-values assume independent laps (they are autocorrelated) and the
-    linregress degrees of freedom ignore the removed stint means, so p-values
-    are optimistic. Fuel correction is an assumption; without it slopes are
-    biased downwards (cars get lighter as tyres age). This is association, not
-    a controlled experiment: traffic and track evolution remain confounders.
+    Args:
+        df_laps_with_stints: Lap DataFrame enriched with ``['compound', 'stint_number',
+            'tyre_age', 'lap_time_sec']``.
+        min_stint_laps: Minimum representative laps required for a stint to be included.
+        use_fuel_corrected: If True, model ``fuel_corrected_lap_sec`` to remove fuel mass gain.
+
+    Returns:
+        DataFrame with one row per compound containing ``['compound', 'n_stints',
+        'n_laps', 'median_lap_sec', 'max_tyre_age', 'degradation_sec_per_lap',
+        'slope_std_err', 'slope_ci95_low', 'slope_ci95_high', 'r_squared_within',
+        'p_value']``.
     """
     laps, col = _prepare(df_laps_with_stints, use_fuel_corrected)
     if laps.empty:
@@ -76,7 +83,9 @@ def compute_compound_degradation(
             "p_value": float(reg.pvalue),
         })
     out = pd.DataFrame(records)
-    return out.sort_values("degradation_sec_per_lap").reset_index(drop=True) if not out.empty else out
+    if not out.empty:
+        out = out.sort_values("degradation_sec_per_lap").reset_index(drop=True)
+    return out
 
 
 def compute_driver_stint_summary(
@@ -84,12 +93,21 @@ def compute_driver_stint_summary(
     use_fuel_corrected: bool = True,
     min_laps_for_slope: int = 4,
 ) -> pd.DataFrame:
-    """One row per driver stint with length, median pace and its own OLS slope.
+    """Summarize each individual driver stint with length, median pace, and OLS slope.
 
-    ``stint_length_laps`` counts all laps of the stint; slope and median use
-    representative laps only.
+    Args:
+        df_laps_with_stints: Lap DataFrame containing stint and compound columns.
+        use_fuel_corrected: If True, evaluate ``fuel_corrected_lap_sec``.
+        min_laps_for_slope: Minimum representative laps required to fit a per-stint slope.
+
+    Returns:
+        DataFrame with one row per ``(driver_id, stint_number)`` containing
+        ``['driver_id', 'stint_number', 'compound', 'start_lap', 'end_lap',
+        'stint_length_laps', 'representative_laps', 'median_pace_sec',
+        'degradation_sec_per_lap', 'r_squared']``.
     """
-    require_columns(df_laps_with_stints, ["driver_id", "stint_number", "lap_number"], "df_laps")
+    req = ["driver_id", "stint_number", "lap_number"]
+    require_columns(df_laps_with_stints, req, "df_laps")
     all_laps = df_laps_with_stints.dropna(subset=["stint_number"])
     laps, col = _prepare(df_laps_with_stints, use_fuel_corrected)
 
@@ -113,4 +131,6 @@ def compute_driver_stint_summary(
             "r_squared": r2,
         })
     out = pd.DataFrame(records)
-    return out.sort_values(["driver_id", "stint_number"]).reset_index(drop=True) if not out.empty else out
+    if not out.empty:
+        out = out.sort_values(["driver_id", "stint_number"]).reset_index(drop=True)
+    return out
