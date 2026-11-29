@@ -1,8 +1,4 @@
-"""HTTP client for the Jolpica (Ergast-compatible) and OpenF1 APIs with a local JSON cache.
-
-Every response is saved under ``data/raw/`` so that analyses are reproducible
-offline once the data has been downloaded.
-"""
+"""API client for Jolpica and OpenF1 with local JSON caching."""
 
 import json
 import logging
@@ -27,17 +23,11 @@ logger = logging.getLogger(__name__)
 
 
 class DataFetchError(RuntimeError):
-    """Raised when data cannot be downloaded and no valid local cache exists."""
+    """Error raised when an API request fails and no valid cache file is found."""
 
 
 class F1ApiClient:
-    """Client for Jolpica and OpenF1 APIs with transparent on-disk JSON caching.
-
-    Attributes:
-        cache_dir: Directory where cached JSON responses are stored.
-        timeout: HTTP request timeout in seconds.
-        session: Underlying ``requests.Session`` configured with retry logic.
-    """
+    """Fetches F1 data from Jolpica and OpenF1 and saves responses in data/raw."""
 
     def __init__(
         self,
@@ -46,13 +36,13 @@ class F1ApiClient:
         max_retries: int = 3,
         session: requests.Session | None = None,
     ) -> None:
-        """Initialize the API client and ensure the cache directory exists.
+        """Set up the client and cache folder.
 
         Args:
-            cache_dir: Folder for cached JSON files (defaults to ``data/raw``).
+            cache_dir: Folder for cached JSON files (default data/raw).
             timeout: Request timeout in seconds.
-            max_retries: Maximum retries for transient HTTP errors (429 and 5xx).
-            session: Optional custom ``requests.Session`` (used by unit tests).
+            max_retries: Number of retries for temporary HTTP errors.
+            session: Optional requests.Session (mainly used in tests).
         """
         self.cache_dir = Path(cache_dir) if cache_dir else RAW_DATA_DIR
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -70,7 +60,7 @@ class F1ApiClient:
         self.session = session
 
     def _read_cache(self, path: Path) -> Any | None:
-        """Return parsed JSON from a cache file, or None if missing/corrupted."""
+        """Load a cached JSON file, or return None if missing or broken."""
         if not path.exists():
             return None
         try:
@@ -81,14 +71,14 @@ class F1ApiClient:
             return None
 
     def _write_cache(self, path: Path, data: Any) -> None:
-        """Write JSON atomically via a temporary file so interrupted writes never corrupt cache."""
+        """Save JSON to disk using a temporary file first."""
         tmp = path.with_suffix(".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
         tmp.replace(path)
 
     def _get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
-        """Execute one HTTP GET request and decode JSON, raising DataFetchError on failure."""
+        """Send a GET request and return parsed JSON."""
         try:
             response = self.session.get(url, params=params, timeout=self.timeout)
             response.raise_for_status()
@@ -103,7 +93,7 @@ class F1ApiClient:
         params: dict[str, Any] | None = None,
         force_refresh: bool = False,
     ) -> Any:
-        """Return cached JSON if available, otherwise fetch from the API and cache it."""
+        """Read from local cache if available, otherwise download and save."""
         path = self.cache_dir / cache_filename
         if not force_refresh:
             cached = self._read_cache(path)
@@ -121,12 +111,7 @@ class F1ApiClient:
         cache_filename: str,
         force_refresh: bool = False,
     ) -> dict[str, Any]:
-        """Download every page of a Jolpica race endpoint and merge them into one payload.
-
-        Jolpica caps responses at 100 rows per request. ``MRData.total`` reports
-        the total number of rows, so pages are fetched with increasing ``offset``.
-        Cached files whose row count does not match ``MRData.total`` are re-fetched.
-        """
+        """Download all pages of a Jolpica endpoint and combine them into one response."""
         cache_path = self.cache_dir / cache_filename
         if not force_refresh:
             cached = self._read_cache(cache_path)
@@ -139,6 +124,7 @@ class F1ApiClient:
         first_page: dict[str, Any] | None = None
         items: list[dict[str, Any]] = []
 
+        # Loop through pages of 100 rows until we reach MRData.total
         while total is None or offset < total:
             page = self._get_json(url, {"limit": JOLPICA_PAGE_LIMIT, "offset": offset})
             mr = page["MRData"]
@@ -170,7 +156,7 @@ class F1ApiClient:
 
     @staticmethod
     def _merge_lap_pages(laps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Merge lap objects split across page boundaries by lap number."""
+        """Combine lap timings that were split across two different pages."""
         merged: dict[int, dict[str, Any]] = {}
         for lap in laps:
             n = int(lap["number"])
@@ -181,7 +167,7 @@ class F1ApiClient:
 
     @staticmethod
     def _jolpica_is_complete(data: dict[str, Any], list_key: str) -> bool:
-        """Verify that the total number of timing/pit records matches MRData.total."""
+        """Check if the downloaded row count matches MRData.total."""
         try:
             mr = data["MRData"]
             total = int(mr["total"])
@@ -200,14 +186,14 @@ class F1ApiClient:
         return count == total
 
     def get_season_calendar(self, year: int, force_refresh: bool = False) -> dict[str, Any]:
-        """Fetch the season race schedule from Jolpica.
+        """Get the race calendar for a given season.
 
         Args:
-            year: Formula 1 season year (e.g. 2024).
-            force_refresh: If True, bypass local cache and re-download.
+            year: Season year (e.g. 2024).
+            force_refresh: If True, ignore cache and download again.
 
         Returns:
-            Parsed Jolpica JSON dictionary containing ``MRData.RaceTable.Races``.
+            Jolpica JSON response as a dictionary.
         """
         return self._fetch_with_cache(
             f"{JOLPICA_BASE_URL}/{year}.json",
@@ -222,15 +208,15 @@ class F1ApiClient:
         round_num: int,
         force_refresh: bool = False,
     ) -> dict[str, Any]:
-        """Fetch the final race classification for one Grand Prix from Jolpica.
+        """Get final race results for a single round.
 
         Args:
-            year: Formula 1 season year.
-            round_num: Championship round number (1-indexed).
-            force_refresh: If True, bypass local cache and re-download.
+            year: Season year.
+            round_num: Race round number.
+            force_refresh: If True, ignore cache and download again.
 
         Returns:
-            Parsed Jolpica JSON dictionary containing race results.
+            Jolpica JSON response as a dictionary.
         """
         return self._fetch_with_cache(
             f"{JOLPICA_BASE_URL}/{year}/{round_num}/results.json",
@@ -245,15 +231,15 @@ class F1ApiClient:
         round_num: int,
         force_refresh: bool = False,
     ) -> dict[str, Any]:
-        """Fetch all lap-by-lap timings for a Grand Prix across all paginated pages.
+        """Get all lap times for a race (automatically handles pagination).
 
         Args:
-            year: Formula 1 season year.
-            round_num: Championship round number.
-            force_refresh: If True, bypass local cache and re-download.
+            year: Season year.
+            round_num: Race round number.
+            force_refresh: If True, ignore cache and download again.
 
         Returns:
-            Consolidated Jolpica JSON dictionary containing all lap timings.
+            Combined Jolpica JSON dictionary with all laps.
         """
         return self._fetch_jolpica_paginated(
             f"{year}/{round_num}/laps",
@@ -268,15 +254,15 @@ class F1ApiClient:
         round_num: int,
         force_refresh: bool = False,
     ) -> dict[str, Any]:
-        """Fetch all pit-stop records for a Grand Prix across all paginated pages.
+        """Get all pit stops for a race.
 
         Args:
-            year: Formula 1 season year.
-            round_num: Championship round number.
-            force_refresh: If True, bypass local cache and re-download.
+            year: Season year.
+            round_num: Race round number.
+            force_refresh: If True, ignore cache and download again.
 
         Returns:
-            Consolidated Jolpica JSON dictionary containing all pit stops.
+            Combined Jolpica JSON dictionary with all pit stops.
         """
         return self._fetch_jolpica_paginated(
             f"{year}/{round_num}/pitstops",
@@ -290,14 +276,14 @@ class F1ApiClient:
         year: int,
         force_refresh: bool = False,
     ) -> list[dict[str, Any]]:
-        """Fetch all Grand Prix race sessions for a season from OpenF1.
+        """Get all race sessions for a season from OpenF1.
 
         Args:
-            year: Formula 1 season year (2023 or later).
-            force_refresh: If True, bypass local cache and re-download.
+            year: Season year (2023 onwards).
+            force_refresh: If True, ignore cache and download again.
 
         Returns:
-            List of OpenF1 session dictionaries where ``session_name == 'Race'``.
+            List of session dictionaries from OpenF1.
         """
         return self._fetch_with_cache(
             f"{OPENF1_BASE_URL}/sessions",
@@ -311,14 +297,14 @@ class F1ApiClient:
         session_key: int,
         force_refresh: bool = False,
     ) -> list[dict[str, Any]]:
-        """Fetch tyre stint records for a specific OpenF1 session key.
+        """Get tyre stint data for an OpenF1 session.
 
         Args:
-            session_key: Unique OpenF1 integer identifier for the session.
-            force_refresh: If True, bypass local cache and re-download.
+            session_key: OpenF1 session ID.
+            force_refresh: If True, ignore cache and download again.
 
         Returns:
-            List of stint dictionaries with compound, lap range, and starting tyre age.
+            List of tyre stint dictionaries.
         """
         return self._fetch_with_cache(
             f"{OPENF1_BASE_URL}/stints",

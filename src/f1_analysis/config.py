@@ -1,50 +1,30 @@
-"""Central configuration for F1 Race Intelligence.
-
-Holds filesystem paths, API endpoints, modelling assumptions and colour palettes.
-Nothing here performs I/O at import time.
-"""
+"""Project paths, API endpoints, constants, and color palettes."""
 
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# Filesystem paths (resolved relative to this file, so they work on any OS)
-# src/f1_analysis/config.py -> parents[2] is the project root
-# ---------------------------------------------------------------------------
+# src/f1_analysis/config.py -> parents[2] is the project root folder
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 RAW_DATA_DIR = DATA_DIR / "raw"
 PROCESSED_DATA_DIR = DATA_DIR / "processed"
 
-# ---------------------------------------------------------------------------
-# API endpoints
-# ---------------------------------------------------------------------------
-JOLPICA_BASE_URL = "https://api.jolpi.ca/ergast/f1"   # Ergast-compatible API
-OPENF1_BASE_URL = "https://api.openf1.org/v1"         # data available from 2023
+JOLPICA_BASE_URL = "https://api.jolpi.ca/ergast/f1"
+OPENF1_BASE_URL = "https://api.openf1.org/v1"
 
-DEFAULT_TIMEOUT = 25            # seconds per HTTP request
-JOLPICA_PAGE_LIMIT = 100        # Jolpica caps `limit` at 100 rows per request
-JOLPICA_PAGE_DELAY = 0.3        # seconds between pages (Jolpica burst limit is 4 req/s)
+DEFAULT_TIMEOUT = 25
+JOLPICA_PAGE_LIMIT = 100  # Jolpica returns at most 100 rows per request
+JOLPICA_PAGE_DELAY = 0.3  # short pause between pages to avoid rate limits
 
-# ---------------------------------------------------------------------------
-# Modelling assumptions (NOT measured data - documented so they can be challenged)
-# ---------------------------------------------------------------------------
-# Fuel effect: a commonly cited engineering rule of thumb is ~0.03 s of lap time
-# per kg of fuel. Cars may start with at most 110 kg (FIA regs); 100 kg is a
-# typical race start load. Fuel burned per lap is derived from the race distance
-# in the data (START_FUEL_KG / total laps), so it is not hardcoded per race.
+# Fuel correction parameters (~0.03 s/kg, assuming 100 kg start fuel load)
 FUEL_EFFECT_SEC_PER_KG = 0.03
 START_FUEL_KG = 100.0
 
-# A lap slower than (driver median * factor) is treated as non-representative.
+# Laps slower than (driver median * 1.07) are flagged as slow/non-representative
 SLOW_LAP_THRESHOLD_FACTOR = 1.07
 
-# A pit-lane time greater than (race median * factor) is flagged as anomalous
-# (typically red-flag stops or long repairs).
+# Pit stops longer than (2x race median) are flagged as anomalous (red flags, repairs)
 PIT_OUTLIER_FACTOR = 2.0
 
-# ---------------------------------------------------------------------------
-# Colour palettes
-# ---------------------------------------------------------------------------
 COMPOUND_COLORS = {
     "SOFT": "#FF1801",
     "MEDIUM": "#FFD700",
@@ -54,7 +34,6 @@ COMPOUND_COLORS = {
     "UNKNOWN": "#808080",
 }
 
-# Keys are matched as case-insensitive substrings of Jolpica constructor names.
 CONSTRUCTOR_COLORS = {
     "red bull": "#3671C6",
     "ferrari": "#E80020",

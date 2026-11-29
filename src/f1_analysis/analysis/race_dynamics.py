@@ -1,4 +1,4 @@
-"""Module D — race dynamics: position progression, leader gaps, and grid changes."""
+"""Track position progression, gap to race leader, and grid-to-finish changes."""
 
 import logging
 
@@ -10,14 +10,13 @@ logger = logging.getLogger(__name__)
 
 
 def compute_position_progression(df_laps: pd.DataFrame) -> pd.DataFrame:
-    """Create a lap-by-driver pivot table of track positions.
+    """Build a pivot table of driver positions for every lap.
 
     Args:
-        df_laps: Lap DataFrame containing ``['lap_number', 'driver_id', 'position']``.
+        df_laps: Lap DataFrame with lap_number, driver_id, and position.
 
     Returns:
-        DataFrame indexed by ``lap_number`` with one column per ``driver_id`` and
-        track position (1–20) as values.
+        DataFrame with lap_number as index and driver_id as columns.
     """
     require_columns(df_laps, ["lap_number", "driver_id", "position"], "df_laps")
     valid = df_laps.dropna(subset=["position"])
@@ -30,21 +29,17 @@ def compute_position_progression(df_laps: pd.DataFrame) -> pd.DataFrame:
 
 
 def compute_net_position_changes(df_results: pd.DataFrame) -> pd.DataFrame:
-    """Compute positions gained or lost from the starting grid to final classification.
-
-    Pit-lane starters have ``grid == 0`` in Jolpica; they are preserved, flagged via
-    ``pit_lane_start``, and assigned an ``effective_grid`` equal to the starter count.
-    Retirements are flagged via ``finished = False``.
+    """Calculate positions gained or lost compared to the starting grid.
 
     Args:
-        df_results: Race classification DataFrame with ``['driver_id', 'grid',
-            'position', 'status']``.
+        df_results: Race results DataFrame with driver_id, grid, position, and status.
 
     Returns:
-        DataFrame sorted by ``positions_gained`` descending.
+        DataFrame sorted by positions_gained from highest to lowest.
     """
     require_columns(df_results, ["driver_id", "grid", "position", "status"], "df_results")
     df = df_results.dropna(subset=["position", "grid"]).copy()
+    # In Jolpica, grid == 0 means the driver started from the pit lane
     df["pit_lane_start"] = df["grid"] == 0
     df["effective_grid"] = df["grid"].where(~df["pit_lane_start"], len(df))
     status = df["status"].fillna("")
@@ -67,17 +62,13 @@ def compute_net_position_changes(df_results: pd.DataFrame) -> pd.DataFrame:
 
 
 def compute_gap_to_leader(df_laps: pd.DataFrame) -> pd.DataFrame:
-    """Compute cumulative elapsed race time and time gap to the race leader on every lap.
-
-    If a driver has a missing lap time, subsequent cumulative times propagate ``NaN``
-    (``skipna=False``) rather than understating the driver's elapsed time.
+    """Calculate total elapsed time and time gap to the leader on each lap.
 
     Args:
-        df_laps: Lap DataFrame containing ``['lap_number', 'driver_id', 'lap_time_sec']``.
+        df_laps: Lap DataFrame with lap_number, driver_id, and lap_time_sec.
 
     Returns:
-        Copy of ``df_laps`` sorted by ``['driver_id', 'lap_number']`` with
-        ``elapsed_time_sec`` and ``gap_to_leader_sec`` columns added.
+        Copy of df_laps with elapsed_time_sec and gap_to_leader_sec columns added.
     """
     require_columns(df_laps, ["lap_number", "driver_id", "lap_time_sec"], "df_laps")
     df = df_laps.sort_values(["driver_id", "lap_number"]).copy()

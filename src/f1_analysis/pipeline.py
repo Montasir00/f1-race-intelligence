@@ -1,8 +1,4 @@
-"""End-to-end loading and preprocessing pipeline for a single Grand Prix.
-
-Shared by the Jupyter notebook, CLI downloader, and Streamlit dashboard so that
-data preparation exists in a single module.
-"""
+"""Loads and cleans all tables for one race in a single step."""
 
 import logging
 from dataclasses import dataclass, field
@@ -24,17 +20,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class RaceDataset:
-    """Container holding all normalized and cleaned tables for one Grand Prix.
-
-    Attributes:
-        info: Dictionary of race metadata (season, round, race_name, date, circuit).
-        results: Final classification DataFrame.
-        laps: Cleaned, fuel-corrected, and stint-enriched lap-level DataFrame.
-        pitstops: Pit-stop records DataFrame.
-        stints: Raw OpenF1 tyre stints DataFrame.
-        openf1_session_key: Matched OpenF1 session key, or None if unavailable.
-        notes: Diagnostic messages describing any missing optional data.
-    """
+    """Holds all DataFrames and metadata for a single race."""
 
     info: dict[str, Any]
     results: pd.DataFrame
@@ -50,15 +36,15 @@ def build_race_dataset(
     round_num: int,
     loader: F1DataLoader | None = None,
 ) -> RaceDataset:
-    """Load Jolpica and OpenF1 data for one race and execute the cleaning pipeline.
+    """Load Jolpica and OpenF1 data for one race and run the cleaning pipeline.
 
     Args:
-        year: Formula 1 season year.
-        round_num: Championship round number.
-        loader: Optional ``F1DataLoader`` instance.
+        year: Season year.
+        round_num: Race round number.
+        loader: Optional F1DataLoader instance.
 
     Returns:
-        Populated ``RaceDataset`` containing results, cleaned laps, pit stops, and stints.
+        RaceDataset with results, cleaned laps, pit stops, and stints.
     """
     loader = loader or F1DataLoader()
     notes: list[str] = []
@@ -95,14 +81,13 @@ def build_race_dataset(
 
 
 def save_processed(dataset: RaceDataset) -> dict[str, str]:
-    """Export the processed tables of a RaceDataset to ``data/processed/`` as CSV files.
+    """Save the processed tables of a race to data/processed as CSV files.
 
     Args:
-        dataset: Completed ``RaceDataset`` to persist.
+        dataset: RaceDataset to save.
 
     Returns:
-        Dictionary mapping table name (``'results'``, ``'laps'``, ``'pitstops'``,
-        ``'stints'``) to its written file path string.
+        Dictionary mapping table name to saved CSV file path.
     """
     PROCESSED_DATA_DIR.mkdir(parents=True, exist_ok=True)
     tag = f"{dataset.info.get('season')}_round_{dataset.info.get('round')}"

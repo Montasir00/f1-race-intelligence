@@ -1,8 +1,4 @@
-"""Module B — within-stint tyre degradation modeling.
-
-Degradation is estimated within driver stints so that car-performance differences
-between constructors do not confound compound slopes (Simpson's paradox).
-"""
+"""Tyre degradation regression within driver stints."""
 
 import logging
 
@@ -16,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 def _prepare(df: pd.DataFrame, use_fuel_corrected: bool) -> tuple[pd.DataFrame, str]:
-    """Return representative laps with valid compound, stint, and tyre age."""
+    """Filter to valid laps that have known tyre compound and tyre age."""
     req = ["driver_id", "compound", "stint_number", "tyre_age", "lap_time_sec"]
     require_columns(df, req, "df_laps")
     col = pace_column(df, use_fuel_corrected)
@@ -31,25 +27,18 @@ def compute_compound_degradation(
     min_stint_laps: int = 5,
     use_fuel_corrected: bool = True,
 ) -> pd.DataFrame:
-    """Estimate the within-stint (fixed-effects) degradation rate per tyre compound.
+    """Estimate tyre degradation slope (seconds lost per lap) for each compound.
 
-    For each driver stint s = (driver_id, stint_number), the stint mean is subtracted:
-        y' = lap_time - mean_s(lap_time),   x' = tyre_age - mean_s(tyre_age)
-    Ordinary Least Squares (`scipy.stats.linregress`) is then fitted on (x', y')
-    for each compound. The slope represents the average seconds lost per additional
-    lap of tyre age when comparing each car strictly against itself within a stint.
+    Subtracts each stint's average lap time and average tyre age first so that
+    car speed differences do not bias the compound comparison.
 
     Args:
-        df_laps_with_stints: Lap DataFrame enriched with ``['compound', 'stint_number',
-            'tyre_age', 'lap_time_sec']``.
-        min_stint_laps: Minimum representative laps required for a stint to be included.
-        use_fuel_corrected: If True, model ``fuel_corrected_lap_sec`` to remove fuel mass gain.
+        df_laps_with_stints: Lap DataFrame with compound, stint_number, and tyre_age.
+        min_stint_laps: Minimum valid laps for a stint to be included.
+        use_fuel_corrected: If True, use fuel_corrected_lap_sec.
 
     Returns:
-        DataFrame with one row per compound containing ``['compound', 'n_stints',
-        'n_laps', 'median_lap_sec', 'max_tyre_age', 'degradation_sec_per_lap',
-        'slope_std_err', 'slope_ci95_low', 'slope_ci95_high', 'r_squared_within',
-        'p_value']``.
+        DataFrame with one row per compound (slope, confidence interval, R-squared, p-value).
     """
     laps, col = _prepare(df_laps_with_stints, use_fuel_corrected)
     if laps.empty:
@@ -61,6 +50,7 @@ def compute_compound_degradation(
     if laps.empty:
         return pd.DataFrame()
 
+    # Center lap time and tyre age around each stint's mean
     laps["y_dm"] = laps[col] - laps.groupby(keys)[col].transform("mean")
     laps["x_dm"] = laps["tyre_age"] - laps.groupby(keys)["tyre_age"].transform("mean")
 
@@ -93,18 +83,15 @@ def compute_driver_stint_summary(
     use_fuel_corrected: bool = True,
     min_laps_for_slope: int = 4,
 ) -> pd.DataFrame:
-    """Summarize each individual driver stint with length, median pace, and OLS slope.
+    """Summarize each driver stint with lap range, median pace, and linear slope.
 
     Args:
-        df_laps_with_stints: Lap DataFrame containing stint and compound columns.
-        use_fuel_corrected: If True, evaluate ``fuel_corrected_lap_sec``.
-        min_laps_for_slope: Minimum representative laps required to fit a per-stint slope.
+        df_laps_with_stints: Lap DataFrame with stint and compound info.
+        use_fuel_corrected: If True, use fuel_corrected_lap_sec.
+        min_laps_for_slope: Minimum valid laps needed to fit a linear slope.
 
     Returns:
-        DataFrame with one row per ``(driver_id, stint_number)`` containing
-        ``['driver_id', 'stint_number', 'compound', 'start_lap', 'end_lap',
-        'stint_length_laps', 'representative_laps', 'median_pace_sec',
-        'degradation_sec_per_lap', 'r_squared']``.
+        DataFrame with one row per driver stint.
     """
     req = ["driver_id", "stint_number", "lap_number"]
     require_columns(df_laps_with_stints, req, "df_laps")

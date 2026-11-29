@@ -1,4 +1,4 @@
-"""Module E — constructor (team) pace and points analytics."""
+"""Constructor pace rankings, race points, and multi-round points trends."""
 
 import logging
 
@@ -15,19 +15,15 @@ def compute_constructor_pace_ranking(
     df_results: pd.DataFrame,
     use_fuel_corrected: bool = True,
 ) -> pd.DataFrame:
-    """Rank constructors by the median representative lap time across both team drivers.
+    """Rank teams by median lap time across both of their drivers.
 
     Args:
-        df_laps: Lap DataFrame containing ``['driver_id', 'lap_time_sec']``.
-        df_results: Race classification DataFrame with ``['driver_id', 'constructor_id',
-            'constructor_name']``.
-        use_fuel_corrected: If True, rank teams using ``fuel_corrected_lap_sec``.
+        df_laps: Lap DataFrame.
+        df_results: Race results DataFrame with constructor info.
+        use_fuel_corrected: If True, use fuel_corrected_lap_sec.
 
     Returns:
-        DataFrame sorted by ``median_lap_sec`` ascending with columns
-        ``['constructor_id', 'constructor_name', 'representative_laps',
-        'median_lap_sec', 'mean_lap_sec', 'std_lap_sec', 'iqr_lap_sec',
-        'gap_to_fastest_sec']``.
+        DataFrame of team pace statistics sorted from fastest to slowest.
     """
     require_columns(df_laps, ["driver_id", "lap_time_sec"], "df_laps")
     if df_laps.empty or df_results.empty:
@@ -57,14 +53,13 @@ def compute_constructor_pace_ranking(
 
 
 def compute_constructor_points_summary(df_results: pd.DataFrame) -> pd.DataFrame:
-    """Summarize total points, best finishing position, and top-10 finishes per team.
+    """Summarize total points and top-10 finishes for each team in a race.
 
     Args:
-        df_results: Race classification DataFrame with ``['constructor_id',
-            'constructor_name', 'points', 'position']``.
+        df_results: Race results DataFrame.
 
     Returns:
-        DataFrame sorted by ``total_points`` descending and ``best_finish`` ascending.
+        DataFrame sorted by total_points descending.
     """
     req = ["constructor_id", "constructor_name", "points", "position"]
     require_columns(df_results, req, "df_results")
@@ -88,18 +83,15 @@ def compute_season_constructor_points(
     year: int,
     rounds: list[int],
 ) -> pd.DataFrame:
-    """Compute cumulative constructor points across multiple Grand Prix rounds.
-
-    Note: Sums Sunday Grand Prix classification points (sprint points are excluded).
+    """Calculate cumulative team points across a list of rounds.
 
     Args:
-        loader: ``F1DataLoader`` instance used to load each round's race results.
-        year: Formula 1 season year.
-        rounds: Ordered list of round numbers to aggregate.
+        loader: F1DataLoader instance.
+        year: Season year.
+        rounds: List of round numbers to include.
 
     Returns:
-        Long-format DataFrame with columns ``['constructor_name', 'points',
-        'round', 'cumulative_points']``.
+        DataFrame with constructor_name, round, points, and cumulative_points.
     """
     frames = []
     for rnd in rounds:

@@ -1,4 +1,4 @@
-"""Module C — pit-stop strategy analysis (observed race data only)."""
+"""Pit stop duration summaries, strategy tables, and undercut calculations."""
 
 import logging
 from typing import Any
@@ -16,17 +16,14 @@ def flag_anomalous_stops(
     df_pitstops: pd.DataFrame,
     factor: float = PIT_OUTLIER_FACTOR,
 ) -> pd.DataFrame:
-    """Flag pit-stop entries whose pit-lane time exceeds ``factor`` times the race median.
-
-    Identifies red-flag periods (where cars wait in the pit lane for many minutes)
-    and long mechanical/wing repairs without deleting the records.
+    """Flag unusually long pit stops (e.g. red flags or damage repairs).
 
     Args:
-        df_pitstops: Pit-stop DataFrame containing ``pit_lane_time_sec``.
-        factor: Multiplier over the race median pit-lane duration (default 2.0).
+        df_pitstops: Pit stop DataFrame with pit_lane_time_sec.
+        factor: Multiplier above the race median pit-lane time (default 2.0).
 
     Returns:
-        Copy of ``df_pitstops`` with boolean column ``is_anomalous`` added.
+        Copy of df_pitstops with boolean column is_anomalous.
     """
     require_columns(df_pitstops, ["pit_lane_time_sec"], "df_pitstops")
     df = df_pitstops.copy()
@@ -41,20 +38,14 @@ def compute_pit_stop_summary(
     df_pitstops: pd.DataFrame,
     df_results: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Compute per-driver pit-stop counts and non-anomalous pit-lane time statistics.
+    """Summarize pit stop count and pit-lane times for each driver.
 
     Args:
-        df_pitstops: Pit-stop DataFrame with ``['driver_id', 'lap', 'stop_number',
-            'pit_lane_time_sec']``.
-        df_results: Optional race classification DataFrame used to attach driver
-            and constructor names.
+        df_pitstops: Pit stop DataFrame.
+        df_results: Optional race results DataFrame to add driver and team names.
 
     Returns:
-        DataFrame sorted by ``median_pit_lane_sec`` ascending with columns
-        ``['driver_id', 'total_stops', 'anomalous_stops', 'pit_laps',
-        'fastest_pit_lane_sec', 'median_pit_lane_sec', 'total_pit_lane_sec']``
-        (plus ``driver_name``, ``constructor_name``, ``position`` when ``df_results``
-        is supplied).
+        DataFrame sorted by median_pit_lane_sec ascending.
     """
     if df_pitstops.empty:
         return pd.DataFrame()
@@ -84,19 +75,15 @@ def strategy_vs_result(
     df_results: pd.DataFrame,
     df_laps_with_stints: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Build a descriptive table of stop counts, compound sequences, grid, and finish.
-
-    Note: The relationship between stop count and finishing position is descriptive
-    rather than causal, as strategies respond dynamically to race events and track position.
+    """Combine grid position, finish position, number of stops, and compound sequence.
 
     Args:
-        df_pitstops: Pit-stop records DataFrame.
-        df_results: Race classification DataFrame with ``['driver_id', 'grid', 'position']``.
-        df_laps_with_stints: Optional stint-enriched lap DataFrame used to reconstruct
-            the sequence of tyre compounds run by each driver.
+        df_pitstops: Pit stop DataFrame.
+        df_results: Race results DataFrame.
+        df_laps_with_stints: Optional lap DataFrame with stint and compound columns.
 
     Returns:
-        DataFrame sorted by finishing ``position`` with stop count and compound sequence.
+        DataFrame with one row per driver sorted by finishing position.
     """
     require_columns(df_results, ["driver_id", "grid", "position"], "df_results")
     if not df_pitstops.empty:
@@ -129,24 +116,17 @@ def analyze_undercut(
     defender: str,
     stop_number: int = 1,
 ) -> dict[str, Any]:
-    """Evaluate the observed time gain of an earlier pit stop (undercut) between two drivers.
-
-    Using cumulative elapsed race time:
-        gap_before = elapsed(attacker) - elapsed(defender) on the lap before attacker pits
-        gap_after  = elapsed(attacker) - elapsed(defender) on the lap after defender pits
-        net_gain   = gap_before - gap_after  (> 0 means attacker gained track time)
+    """Compare time gap between two drivers before and after a pit stop cycle.
 
     Args:
-        df_laps: Lap DataFrame with ``['driver_id', 'lap_number', 'lap_time_sec']``.
-        df_pitstops: Pit-stop DataFrame with ``['driver_id', 'stop_number', 'lap']``.
-        attacker: ``driver_id`` of the driver who pitted earlier.
-        defender: ``driver_id`` of the driver who pitted later.
-        stop_number: Which pit-stop cycle (1, 2, ...) to compare.
+        df_laps: Lap DataFrame with driver_id, lap_number, and lap_time_sec.
+        df_pitstops: Pit stop DataFrame.
+        attacker: driver_id of the car that pitted first.
+        defender: driver_id of the car that pitted later.
+        stop_number: Pit stop number to compare (1, 2, ...).
 
     Returns:
-        Dictionary with fixed keys ``['attacker', 'defender', 'stop_number',
-        'attacker_pit_lap', 'defender_pit_lap', 'gap_before_sec', 'gap_after_sec',
-        'net_gain_sec', 'undercut_worked']``.
+        Dictionary with pit laps, gap before, gap after, net gain, and undercut_worked.
     """
     result: dict[str, Any] = {
         "attacker": attacker,
@@ -166,7 +146,7 @@ def analyze_undercut(
     a_lap, d_lap = int(stops[attacker]), int(stops[defender])
     result.update(attacker_pit_lap=a_lap, defender_pit_lap=d_lap)
     if a_lap >= d_lap:
-        return result
+        return result  # attacker must pit earlier than defender
 
     pair_laps = df_laps[df_laps["driver_id"].isin([attacker, defender])].sort_values("lap_number")
     elapsed = pair_laps.pivot(

@@ -1,7 +1,4 @@
-"""Convert raw API JSON payloads into tidy Pandas DataFrames.
-
-Each ``load_*`` method returns a DataFrame with a documented, consistent schema.
-"""
+"""Functions and class to turn raw API JSON into pandas DataFrames."""
 
 import logging
 from typing import Any
@@ -15,13 +12,13 @@ logger = logging.getLogger(__name__)
 
 
 def time_to_seconds(time_str: str | None) -> float | None:
-    """Convert an F1 timing string ('H:MM:SS.mmm', 'M:SS.mmm', or 'SS.mmm') to seconds.
+    """Convert a lap time string like '1:32.408' or '24.512' into seconds.
 
     Args:
-        time_str: Formatted timing string such as ``'1:32.408'`` or ``'24.512'``.
+        time_str: Time string in 'H:MM:SS.mmm', 'M:SS.mmm', or 'SS.mmm' format.
 
     Returns:
-        Floating-point duration in seconds, or ``None`` if ``time_str`` is empty or invalid.
+        Time in seconds as a float, or None if invalid.
     """
     if not time_str or not isinstance(time_str, str):
         return None
@@ -38,7 +35,7 @@ def time_to_seconds(time_str: str | None) -> float | None:
 
 
 def _to_int(value: Any) -> int | None:
-    """Convert a value to int, returning None for missing or malformed inputs."""
+    """Safely convert a value to int, returning None if conversion fails."""
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -46,7 +43,7 @@ def _to_int(value: Any) -> int | None:
 
 
 def _first_race(raw: dict[str, Any]) -> dict[str, Any] | None:
-    """Extract MRData.RaceTable.Races[0] from a Jolpica payload, or None if empty."""
+    """Return the first race dictionary from a Jolpica response, or None."""
     try:
         races = raw["MRData"]["RaceTable"]["Races"]
     except (KeyError, TypeError):
@@ -56,28 +53,24 @@ def _first_race(raw: dict[str, Any]) -> dict[str, Any] | None:
 
 
 class F1DataLoader:
-    """Load and normalize Jolpica and OpenF1 JSON responses into Pandas DataFrames.
-
-    Attributes:
-        client: ``F1ApiClient`` instance used to retrieve cached or live API data.
-    """
+    """Loads Jolpica and OpenF1 data into clean pandas DataFrames."""
 
     def __init__(self, api_client: F1ApiClient | None = None) -> None:
-        """Initialize the loader with an API client.
+        """Create the data loader.
 
         Args:
-            api_client: Optional custom ``F1ApiClient``; defaults to a new instance.
+            api_client: Optional F1ApiClient instance.
         """
         self.client = api_client or F1ApiClient()
 
     def load_season_calendar(self, year: int) -> pd.DataFrame:
-        """Load the season Grand Prix calendar as a DataFrame.
+        """Load the list of races for a season.
 
         Args:
-            year: Formula 1 season year.
+            year: Season year.
 
         Returns:
-            DataFrame with columns ``['round', 'race_name', 'date', 'country']``.
+            DataFrame with round, race_name, date, and country.
         """
         raw = self.client.get_season_calendar(year)
         races = raw.get("MRData", {}).get("RaceTable", {}).get("Races", [])
@@ -92,15 +85,14 @@ class F1DataLoader:
         ])
 
     def load_race_info(self, year: int, round_num: int) -> dict[str, Any]:
-        """Load high-level metadata (name, date, circuit, country) for one Grand Prix.
+        """Load basic info (name, date, circuit, country) for one race.
 
         Args:
-            year: Formula 1 season year.
-            round_num: Championship round number.
+            year: Season year.
+            round_num: Race round number.
 
         Returns:
-            Dictionary with keys ``season``, ``round``, ``race_name``, ``date``,
-            ``circuit``, and ``country`` (empty dictionary if race data is unavailable).
+            Dictionary with race details, or empty dict if not found.
         """
         race = _first_race(self.client.get_race_results(year, round_num))
         if race is None:
@@ -115,17 +107,14 @@ class F1DataLoader:
         }
 
     def load_race_results(self, year: int, round_num: int) -> pd.DataFrame:
-        """Load the final race classification table for one Grand Prix.
+        """Load the final classification table for a race.
 
         Args:
-            year: Formula 1 season year.
-            round_num: Championship round number.
+            year: Season year.
+            round_num: Race round number.
 
         Returns:
-            DataFrame with columns ``['position', 'driver_id', 'driver_number',
-            'driver_code', 'driver_name', 'constructor_id', 'constructor_name',
-            'grid', 'laps', 'status', 'points', 'fastest_lap_time_str',
-            'fastest_lap_sec']``.
+            DataFrame with one row per driver (position, driver info, team, grid, points).
         """
         race = _first_race(self.client.get_race_results(year, round_num))
         if race is None:
@@ -141,7 +130,7 @@ class F1DataLoader:
             records.append({
                 "position": _to_int(r.get("position")),
                 "driver_id": driver.get("driverId"),
-                "driver_number": _to_int(r.get("number")),
+                "driver_number": _to_int(r.get("number")),  # used to join with OpenF1
                 "driver_code": driver.get("code"),
                 "driver_name": f"{given} {family}".strip(),
                 "constructor_id": constructor.get("constructorId"),
@@ -156,15 +145,14 @@ class F1DataLoader:
         return pd.DataFrame(records)
 
     def load_race_laps(self, year: int, round_num: int) -> pd.DataFrame:
-        """Load lap-by-lap timing records for all drivers in a Grand Prix.
+        """Load lap-by-lap times and positions for all drivers in a race.
 
         Args:
-            year: Formula 1 season year.
-            round_num: Championship round number.
+            year: Season year.
+            round_num: Race round number.
 
         Returns:
-            DataFrame sorted by ``['lap_number', 'position']`` with columns
-            ``['lap_number', 'driver_id', 'position', 'lap_time_str', 'lap_time_sec']``.
+            DataFrame of all laps sorted by lap_number and position.
         """
         race = _first_race(self.client.get_race_laps(year, round_num))
         if race is None:
@@ -190,18 +178,14 @@ class F1DataLoader:
         return df
 
     def load_pit_stops(self, year: int, round_num: int) -> pd.DataFrame:
-        """Load pit-stop records for one Grand Prix.
-
-        Note: Jolpica's ``duration`` measures total pit-lane transit time
-        (pit-entry loop to pit-exit loop), not stationary tyre-change time.
+        """Load pit stop records for a race.
 
         Args:
-            year: Formula 1 season year.
-            round_num: Championship round number.
+            year: Season year.
+            round_num: Race round number.
 
         Returns:
-            DataFrame with columns ``['driver_id', 'lap', 'stop_number',
-            'time_of_day', 'pit_lane_time_str', 'pit_lane_time_sec']``.
+            DataFrame with driver_id, lap, stop_number, and pit_lane_time_sec.
         """
         race = _first_race(self.client.get_pit_stops(year, round_num))
         if race is None:
@@ -224,17 +208,14 @@ class F1DataLoader:
         return df
 
     def find_openf1_session_key(self, year: int, round_num: int) -> int | None:
-        """Find the OpenF1 race ``session_key`` matching a Jolpica round by date.
-
-        Matching by date (within 1 day to tolerate timezone offsets) avoids
-        relying on country strings, which differ between APIs (e.g. 'UK' vs 'United Kingdom').
+        """Match a Jolpica race to its OpenF1 session_key using the race date.
 
         Args:
-            year: Formula 1 season year (2023+).
-            round_num: Championship round number.
+            year: Season year (2023+).
+            round_num: Race round number.
 
         Returns:
-            Matching OpenF1 integer ``session_key``, or ``None`` if not found.
+            Matching OpenF1 session_key as an int, or None if not found.
         """
         info = self.load_race_info(year, round_num)
         if not info or pd.isna(info.get("date")):
@@ -246,6 +227,7 @@ class F1DataLoader:
         df = pd.DataFrame(sessions)
         if "date_start" not in df or "session_key" not in df:
             return None
+        # Match by date (allowing 1 day difference for timezones)
         parsed_dates = pd.to_datetime(df["date_start"], utc=True)
         df["date"] = parsed_dates.dt.tz_localize(None).dt.normalize()
         df["diff_days"] = (df["date"] - info["date"]).abs().dt.days
@@ -256,14 +238,14 @@ class F1DataLoader:
         return int(match.iloc[0]["session_key"])
 
     def load_openf1_stints(self, session_key: int) -> pd.DataFrame:
-        """Load tyre stint records for an OpenF1 session key.
+        """Load tyre stint records for an OpenF1 session.
 
         Args:
-            session_key: Unique OpenF1 session identifier.
+            session_key: OpenF1 session ID.
 
         Returns:
-            DataFrame with columns ``['driver_number', 'stint_number', 'compound',
-            'tyre_age_at_start', 'lap_start', 'lap_end']``.
+            DataFrame with driver_number, stint_number, compound, tyre_age_at_start,
+            lap_start, and lap_end.
         """
         raw = self.client.get_openf1_stints(session_key)
         if not isinstance(raw, list) or not raw:

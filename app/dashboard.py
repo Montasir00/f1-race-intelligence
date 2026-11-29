@@ -1,10 +1,7 @@
-"""Interactive Streamlit dashboard for F1 Race Intelligence.
+"""Streamlit dashboard for F1 Race Intelligence.
 
 Run from the project root:
     streamlit run app/dashboard.py
-
-All analytical logic lives in ``src/f1_analysis``; this file only wires UI
-controls to those functions and renders the returned tables and figures.
 """
 
 import os
@@ -19,6 +16,7 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -71,48 +69,46 @@ st.caption(
 
 @st.cache_data(show_spinner=False)
 def cached_calendar(year: int) -> pd.DataFrame:
-    """Load and cache the season calendar for ``year``.
+    """Load and cache the season calendar.
 
     Args:
-        year: Formula 1 season year.
+        year: Season year.
 
     Returns:
-        DataFrame of Grand Prix rounds for the season.
+        DataFrame with race rounds for the season.
     """
     return F1DataLoader().load_season_calendar(year)
 
 
 @st.cache_data(show_spinner=False)
 def cached_race_dataset(year: int, round_num: int) -> RaceDataset:
-    """Build and cache the full cleaned RaceDataset for ``(year, round_num)``.
+    """Load and cache all cleaned tables for a single race.
 
     Args:
-        year: Formula 1 season year.
-        round_num: Championship round number.
+        year: Season year.
+        round_num: Race round number.
 
     Returns:
-        Populated ``RaceDataset`` instance.
+        RaceDataset for the selected race.
     """
     return build_race_dataset(year, round_num)
 
 
 @st.cache_data(show_spinner=False)
 def cached_season_points(year: int, rounds: tuple[int, ...]) -> pd.DataFrame:
-    """Compute and cache cumulative constructor points across ``rounds``.
+    """Calculate and cache cumulative team points across rounds.
 
     Args:
-        year: Formula 1 season year.
-        rounds: Tuple of round numbers to include.
+        year: Season year.
+        rounds: Tuple of round numbers.
 
     Returns:
-        Long-format DataFrame of cumulative points by constructor.
+        DataFrame of cumulative constructor points.
     """
     return compute_season_constructor_points(F1DataLoader(), year, list(rounds))
 
 
-# ---------------------------------------------------------------------------
 # Sidebar controls
-# ---------------------------------------------------------------------------
 st.sidebar.header("Grand Prix Selection")
 selected_year = st.sidebar.selectbox("Season", [2024, 2023], index=0)
 
@@ -146,9 +142,7 @@ use_fuel_corrected = st.sidebar.checkbox(
 )
 top_n = st.sidebar.slider("Drivers shown in plots", min_value=5, max_value=20, value=10)
 
-# ---------------------------------------------------------------------------
-# Load and preprocess race dataset
-# ---------------------------------------------------------------------------
+# Load race data
 try:
     with st.spinner("Loading race dataset (using local cache if available)..."):
         ds = cached_race_dataset(int(selected_year), int(selected_round))
@@ -185,9 +179,6 @@ tab_overview, tab_driver, tab_tyre, tab_pit, tab_dynamics, tab_teams = st.tabs([
     "🏆 Constructors",
 ])
 
-# ---------------------------------------------------------------------------
-# TAB 1: RACE OVERVIEW
-# ---------------------------------------------------------------------------
 with tab_overview:
     st.subheader(f"{selected_year} {race_title} ({circuit_name})")
     col1, col2, col3, col4 = st.columns(4)
@@ -229,9 +220,6 @@ with tab_overview:
         )
         st.dataframe(reasons, width="stretch", hide_index=True)
 
-# ---------------------------------------------------------------------------
-# TAB 2: DRIVER PACE & CONSISTENCY
-# ---------------------------------------------------------------------------
 with tab_driver:
     st.subheader("Driver Pace Distribution & Consistency")
     st.markdown(
@@ -260,9 +248,6 @@ with tab_driver:
     else:
         st.info("Insufficient representative laps for teammate comparison.")
 
-# ---------------------------------------------------------------------------
-# TAB 3: TYRE DEGRADATION
-# ---------------------------------------------------------------------------
 with tab_tyre:
     st.subheader("Within-Stint Tyre Degradation Modeling")
     st.markdown(
@@ -288,9 +273,6 @@ with tab_tyre:
     if not stint_summary.empty:
         st.dataframe(stint_summary, width="stretch", hide_index=True)
 
-# ---------------------------------------------------------------------------
-# TAB 4: PIT STOP STRATEGY
-# ---------------------------------------------------------------------------
 with tab_pit:
     st.subheader("Pit-Lane Time & Stint Strategy Summary")
     st.caption(
@@ -312,7 +294,11 @@ with tab_pit:
         drivers_list = df_results["driver_id"].tolist()
         if len(drivers_list) >= 2:
             c1, c2, c3 = st.columns(3)
-            attacker = c1.selectbox("Attacker (pitted earlier)", drivers_list, index=min(1, len(drivers_list) - 1))
+            attacker = c1.selectbox(
+                "Attacker (pitted earlier)",
+                drivers_list,
+                index=min(1, len(drivers_list) - 1),
+            )
             defender = c2.selectbox("Defender (pitted later)", drivers_list, index=0)
             stop_num = c3.number_input("Stop Number", min_value=1, max_value=5, value=1)
             uc = analyze_undercut(df_laps, df_pitstops, attacker, defender, int(stop_num))
@@ -320,9 +306,6 @@ with tab_pit:
     else:
         st.info("No pit-stop records found for this race.")
 
-# ---------------------------------------------------------------------------
-# TAB 5: RACE DYNAMICS
-# ---------------------------------------------------------------------------
 with tab_dynamics:
     st.subheader("Lap-by-Lap Track Position Chart")
     fig_pos = plot_position_progression(df_laps, top_n=top_n)
@@ -337,9 +320,6 @@ with tab_dynamics:
     net_pos = compute_net_position_changes(df_results)
     st.dataframe(net_pos, width="stretch", hide_index=True)
 
-# ---------------------------------------------------------------------------
-# TAB 6: CONSTRUCTORS
-# ---------------------------------------------------------------------------
 with tab_teams:
     st.subheader("Constructor Race Pace Ranking")
     team_pace = compute_constructor_pace_ranking(

@@ -1,4 +1,4 @@
-"""Module A — driver pace, consistency, and teammate comparison analytics."""
+"""Driver pace statistics and teammate comparisons."""
 
 import logging
 
@@ -16,21 +16,15 @@ def compute_driver_pace_metrics(
     use_fuel_corrected: bool = False,
     only_representative: bool = True,
 ) -> pd.DataFrame:
-    """Compute parametric and non-parametric pace and consistency statistics per driver.
-
-    Median and Interquartile Range (IQR) are preferred for primary pace and consistency
-    rankings because lap-time distributions are right-skewed by traffic and small delays.
+    """Calculate mean, median, std, IQR, and fastest lap for each driver.
 
     Args:
-        df_laps: Lap DataFrame containing ``['driver_id', 'lap_time_sec']``.
-        use_fuel_corrected: If True, evaluate ``fuel_corrected_lap_sec`` when present.
-        only_representative: If True, restrict calculations to representative racing laps.
+        df_laps: Lap DataFrame with driver_id and lap_time_sec.
+        use_fuel_corrected: If True, use fuel_corrected_lap_sec.
+        only_representative: If True, only include valid racing laps.
 
     Returns:
-        DataFrame sorted by ``median_lap_sec`` ascending with columns:
-        ``['driver_id', 'total_laps', 'representative_laps', 'mean_lap_sec',
-        'median_lap_sec', 'std_lap_sec', 'iqr_lap_sec', 'fastest_lap_sec',
-        'gap_to_fastest_sec']``.
+        DataFrame of driver pace statistics sorted by median lap time.
     """
     require_columns(df_laps, ["driver_id", "lap_time_sec"], "df_laps")
     col = pace_column(df_laps, use_fuel_corrected)
@@ -63,27 +57,17 @@ def compare_teammates(
     min_laps: int = 5,
     alpha: float = 0.05,
 ) -> pd.DataFrame:
-    """Compare representative race pace between the two drivers of each constructor.
-
-    Reports the median lap-time difference alongside Welch's two-sample t-test
-    and the non-parametric Mann-Whitney U test.
-
-    Statistical caveat: both tests assume independent observations. Consecutive
-    laps within a stint are autocorrelated (tyre wear, fuel mass, traffic) and
-    teammates may run different tyre compounds, so p-values are optimistic.
+    """Compare the two drivers of each team using median pace and two-sample tests.
 
     Args:
-        df_laps: Lap DataFrame containing ``['driver_id', 'lap_time_sec']``.
-        df_results: Race classification DataFrame with ``['driver_id', 'constructor_id',
-            'constructor_name', 'position']``.
-        use_fuel_corrected: If True, compare ``fuel_corrected_lap_sec``.
-        min_laps: Minimum representative laps required per driver to run a comparison.
-        alpha: Significance threshold applied to the Mann-Whitney p-value.
+        df_laps: Lap DataFrame.
+        df_results: Race results DataFrame with driver_id and constructor info.
+        use_fuel_corrected: If True, use fuel_corrected_lap_sec.
+        min_laps: Minimum valid laps required per driver.
+        alpha: Significance threshold for the Mann-Whitney p-value.
 
     Returns:
-        DataFrame with one row per constructor detailing median pace for each driver,
-        ``delta_sec`` (negative means ``driver_1`` is faster), ``faster_driver``,
-        ``welch_t_p_value``, ``mannwhitney_p_value``, and ``significant_at_alpha``.
+        DataFrame with one row per team showing pace delta and test p-values.
     """
     require_columns(df_laps, ["driver_id", "lap_time_sec"], "df_laps")
     if df_results.empty or df_laps.empty:
@@ -102,6 +86,7 @@ def compare_teammates(
         if len(t1) < min_laps or len(t2) < min_laps:
             continue
 
+        # Welch's t-test and Mann-Whitney U test on representative laps
         _, p_t = stats.ttest_ind(t1, t2, equal_var=False)
         _, p_mw = stats.mannwhitneyu(t1, t2, alternative="two-sided")
         delta = float(np.median(t1) - np.median(t2))

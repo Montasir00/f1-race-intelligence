@@ -1,8 +1,4 @@
-"""Cleaning and feature engineering for lap-level timing and stint data.
-
-Pipeline order used by the notebook and dashboard:
-    flag_pit_laps -> clean_lap_times -> apply_fuel_correction -> merge_laps_with_stints
-"""
+"""Data cleaning, fuel correction, and tyre stint merging functions."""
 
 import logging
 
@@ -20,18 +16,14 @@ logger = logging.getLogger(__name__)
 
 
 def flag_pit_laps(df_laps: pd.DataFrame, df_pitstops: pd.DataFrame) -> pd.DataFrame:
-    """Add boolean columns ``is_pit_in_lap`` and ``is_pit_out_lap``.
-
-    Jolpica logs a pit stop on the lap the driver enters the pit lane (in-lap);
-    the subsequent lap begins from the pit exit (out-lap). Both are non-representative
-    of normal racing pace.
+    """Mark pit entry laps (is_pit_in_lap) and pit exit laps (is_pit_out_lap).
 
     Args:
-        df_laps: Lap timing DataFrame with ``['driver_id', 'lap_number']``.
-        df_pitstops: Pit-stop DataFrame with ``['driver_id', 'lap']``.
+        df_laps: Lap DataFrame with driver_id and lap_number.
+        df_pitstops: Pit stop DataFrame with driver_id and lap.
 
     Returns:
-        Copy of ``df_laps`` with boolean columns ``is_pit_in_lap`` and ``is_pit_out_lap``.
+        Copy of df_laps with two boolean columns added.
     """
     require_columns(df_laps, ["driver_id", "lap_number"], "df_laps")
     df = df_laps.copy()
@@ -54,23 +46,15 @@ def clean_lap_times(
     threshold_factor: float = SLOW_LAP_THRESHOLD_FACTOR,
     exclude_first_lap: bool = True,
 ) -> pd.DataFrame:
-    """Flag non-representative laps without deleting any rows from the dataset.
-
-    A lap is tagged with an ``exclusion_reason`` when it is:
-      * missing or non-positive (``'missing_time'``),
-      * lap 1 from a standing start (``'first_lap'``),
-      * a pit entry or exit lap (``'pit_in_lap'``, ``'pit_out_lap'``),
-      * slower than ``threshold_factor`` times the driver's median candidate lap
-        (``'slow_lap'``, acting as a proxy for Safety Car / VSC / yellow flags).
+    """Flag non-representative laps (Lap 1, pit laps, slow laps) without deleting rows.
 
     Args:
-        df_laps: Lap DataFrame with ``['driver_id', 'lap_number', 'lap_time_sec']``.
-        threshold_factor: Multiplier above a driver's median lap time used to flag slow laps.
-        exclude_first_lap: Whether to mark Lap 1 as non-representative.
+        df_laps: Lap DataFrame with driver_id, lap_number, and lap_time_sec.
+        threshold_factor: Multiplier above a driver's median pace used to flag slow laps.
+        exclude_first_lap: If True, mark lap 1 as non-representative.
 
     Returns:
-        Copy of ``df_laps`` with ``exclusion_reason`` and boolean
-        ``is_valid_representative_lap`` columns added.
+        Copy of df_laps with exclusion_reason and is_valid_representative_lap columns.
     """
     require_columns(df_laps, ["driver_id", "lap_number", "lap_time_sec"], "df_laps")
     df = df_laps.copy()
@@ -87,6 +71,7 @@ def clean_lap_times(
         if col in df.columns:
             reason[reason.isna() & df[col].astype(bool)] = label
 
+    # Compare remaining laps against each driver's median lap time
     candidate = reason.isna()
     medians = df.loc[candidate].groupby("driver_id")["lap_time_sec"].median()
     cutoff = df["driver_id"].map(medians) * threshold_factor
@@ -103,24 +88,16 @@ def apply_fuel_correction(
     fuel_effect_sec_per_kg: float = FUEL_EFFECT_SEC_PER_KG,
     start_fuel_kg: float = START_FUEL_KG,
 ) -> pd.DataFrame:
-    """Add ``fuel_corrected_lap_sec`` normalized to the lap-1 fuel load.
-
-    Model:
-        burn_per_lap   = start_fuel_kg / total_race_laps        [kg/lap]
-        correction     = fuel_effect_sec_per_kg * burn_per_lap  [s/lap]
-        corrected_time = raw_time + (lap_number - 1) * correction
+    """Adjust lap times for fuel burn-off so all laps reflect the lap-1 fuel weight.
 
     Args:
-        df_laps: Lap DataFrame containing ``['lap_number', 'lap_time_sec']``.
-        total_race_laps: Total scheduled race distance in laps (defaults to max ``lap_number``).
-        fuel_effect_sec_per_kg: Lap-time penalty per kg of fuel mass (default 0.03 s/kg).
-        start_fuel_kg: Assumed starting fuel mass in kg (default 100.0 kg).
+        df_laps: Lap DataFrame with lap_number and lap_time_sec.
+        total_race_laps: Total laps in the race (defaults to max lap_number).
+        fuel_effect_sec_per_kg: Seconds gained per kg of fuel burned.
+        start_fuel_kg: Estimated starting fuel load in kg.
 
     Returns:
-        Copy of ``df_laps`` with ``fuel_corrected_lap_sec`` column added.
-
-    Raises:
-        ValueError: If ``total_race_laps`` is non-positive.
+        Copy of df_laps with fuel_corrected_lap_sec added.
     """
     require_columns(df_laps, ["lap_number", "lap_time_sec"], "df_laps")
     df = df_laps.copy()
@@ -145,20 +122,15 @@ def merge_laps_with_stints(
     df_stints: pd.DataFrame,
     df_results: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Join OpenF1 tyre stints onto Jolpica lap timings using driver racing numbers.
-
-    Jolpica identifies drivers by ``driver_id`` and OpenF1 by ``driver_number``;
-    ``df_results`` bridges the two keys. Laps without matching stint data retain
-    ``NaN`` rather than invented compound labels.
+    """Attach tyre compound, stint_number, and tyre_age to each lap.
 
     Args:
-        df_laps: Lap DataFrame with ``['driver_id', 'lap_number']``.
-        df_stints: OpenF1 stints DataFrame with ``['driver_number', 'stint_number',
-            'compound', 'tyre_age_at_start', 'lap_start', 'lap_end']``.
-        df_results: Race classification DataFrame with ``['driver_id', 'driver_number']``.
+        df_laps: Lap DataFrame from Jolpica.
+        df_stints: Tyre stint DataFrame from OpenF1.
+        df_results: Race results DataFrame (maps driver_id to driver_number).
 
     Returns:
-        Copy of ``df_laps`` enriched with ``['compound', 'stint_number', 'tyre_age']``.
+        Copy of df_laps with compound, stint_number, and tyre_age columns.
     """
     require_columns(df_laps, ["driver_id", "lap_number"], "df_laps")
     df = df_laps.copy()
@@ -169,6 +141,7 @@ def merge_laps_with_stints(
         df["compound"], df["stint_number"], df["tyre_age"] = np.nan, np.nan, np.nan
         return df.drop(columns="_row")
 
+    # Map Jolpica driver_id to OpenF1 driver_number
     valid_res = df_results.dropna(subset=["driver_number"])
     mapping = valid_res.set_index("driver_id")["driver_number"]
     df["driver_number"] = df["driver_id"].map(mapping)

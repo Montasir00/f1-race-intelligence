@@ -1,4 +1,4 @@
-"""Validation helpers shared by the analysis and visualization modules."""
+"""Helper functions to check DataFrame columns and filter valid laps."""
 
 from collections.abc import Iterable
 
@@ -12,18 +12,15 @@ def require_columns(
     columns: Iterable[str],
     name: str = "DataFrame",
 ) -> None:
-    """Raise a clear ValueError if any required column is missing.
+    """Check that required columns exist in a DataFrame.
 
     Args:
-        df: DataFrame to validate.
-        columns: Column names that must be present in ``df``.
-        name: Human-readable table name used in the error message.
+        df: DataFrame to check.
+        columns: Required column names.
+        name: Name shown in the error message if a column is missing.
 
     Returns:
         None.
-
-    Raises:
-        ValueError: If one or more required columns are missing.
     """
     missing = [c for c in columns if c not in df.columns]
     if missing:
@@ -31,14 +28,13 @@ def require_columns(
 
 
 def representative_laps(df: pd.DataFrame) -> pd.DataFrame:
-    """Filter to representative racing laps when the validity column is present.
+    """Return only valid representative laps if the flag column exists.
 
     Args:
-        df: Lap-level DataFrame, optionally containing ``is_valid_representative_lap``.
+        df: Lap DataFrame.
 
     Returns:
-        Copy of ``df`` restricted to valid representative laps, or a full copy if
-        the validity flag column has not been added yet.
+        Filtered copy of the DataFrame.
     """
     if VALID_LAP_COL in df.columns:
         return df[df[VALID_LAP_COL].astype(bool)].copy()
@@ -46,15 +42,14 @@ def representative_laps(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def pace_column(df: pd.DataFrame, use_fuel_corrected: bool) -> str:
-    """Select the lap-time column to analyze, falling back to raw lap times.
+    """Pick the fuel-corrected or raw lap time column name.
 
     Args:
-        df: Lap-level DataFrame.
-        use_fuel_corrected: Whether fuel-corrected lap times are requested.
+        df: Lap DataFrame.
+        use_fuel_corrected: Whether to use fuel-corrected lap times.
 
     Returns:
-        Name of the target lap-time column (``'fuel_corrected_lap_sec'`` or
-        ``'lap_time_sec'``).
+        Column name string.
     """
     if use_fuel_corrected and "fuel_corrected_lap_sec" in df.columns:
         return "fuel_corrected_lap_sec"
