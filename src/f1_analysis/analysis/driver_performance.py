@@ -4,17 +4,12 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-
-def _pick_col(df, use_fuel_corrected):
-    """Return fuel_corrected_lap_sec if requested and available, else lap_time_sec."""
-    if use_fuel_corrected and "fuel_corrected_lap_sec" in df.columns:
-        return "fuel_corrected_lap_sec"
-    return "lap_time_sec"
+from f1_analysis.data.preprocessing import pick_lap_time_column
 
 
 def compute_driver_pace_metrics(df_laps, use_fuel_corrected=False):
     """Calculate mean, median, std, IQR, and fastest lap for each driver."""
-    col = _pick_col(df_laps, use_fuel_corrected)
+    col = pick_lap_time_column(df_laps, use_fuel_corrected)
     laps = df_laps[df_laps["is_valid_representative_lap"]].dropna(subset=[col])
     if laps.empty:
         return pd.DataFrame()
@@ -39,11 +34,11 @@ def compute_driver_pace_metrics(df_laps, use_fuel_corrected=False):
 
 def compare_teammates(df_laps, df_results, use_fuel_corrected=False):
     """Compare teammates in each team using median pace, Welch's t-test, and Mann-Whitney U."""
-    col = _pick_col(df_laps, use_fuel_corrected)
+    col = pick_lap_time_column(df_laps, use_fuel_corrected)
     laps = df_laps[df_laps["is_valid_representative_lap"]]
 
     rows = []
-    for team_id, team in df_results.groupby("constructor_id"):
+    for team_name, team in df_results.groupby("constructor_name"):
         drivers = team.sort_values("position")["driver_id"].tolist()
         if len(drivers) < 2:
             continue
@@ -57,7 +52,7 @@ def compare_teammates(df_laps, df_results, use_fuel_corrected=False):
         _, p_mw = stats.mannwhitneyu(t1, t2, alternative="two-sided")
         delta = float(np.median(t1) - np.median(t2))
         rows.append({
-            "constructor_name": team["constructor_name"].iloc[0],
+            "constructor_name": team_name,
             "driver_1": d1,
             "driver_2": d2,
             "driver_1_median_sec": float(np.median(t1)),

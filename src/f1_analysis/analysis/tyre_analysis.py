@@ -4,17 +4,12 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-
-def _pick_col(df, use_fuel_corrected):
-    """Return fuel_corrected_lap_sec if requested and available, else lap_time_sec."""
-    if use_fuel_corrected and "fuel_corrected_lap_sec" in df.columns:
-        return "fuel_corrected_lap_sec"
-    return "lap_time_sec"
+from f1_analysis.data.preprocessing import pick_lap_time_column
 
 
 def compute_compound_degradation(df_laps, use_fuel_corrected=True):
     """Estimate tyre degradation slope (seconds lost per lap) for each compound."""
-    col = _pick_col(df_laps, use_fuel_corrected)
+    col = pick_lap_time_column(df_laps, use_fuel_corrected)
     laps = df_laps[df_laps["is_valid_representative_lap"]].copy()
     laps = laps.dropna(subset=[col, "tyre_age", "compound"])
     laps = laps[laps["compound"] != "UNKNOWN"]
@@ -50,7 +45,7 @@ def compute_compound_degradation(df_laps, use_fuel_corrected=True):
 
 def compute_driver_stint_summary(df_laps, use_fuel_corrected=True):
     """Summarize each driver's stints with lap range, median pace, and linear slope."""
-    col = _pick_col(df_laps, use_fuel_corrected)
+    col = pick_lap_time_column(df_laps, use_fuel_corrected)
     all_laps = df_laps.dropna(subset=["stint_number"])
     valid_laps = all_laps[all_laps["is_valid_representative_lap"]].dropna(
         subset=[col, "tyre_age"]

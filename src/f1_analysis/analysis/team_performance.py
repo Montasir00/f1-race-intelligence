@@ -2,15 +2,13 @@
 
 import pandas as pd
 
+from f1_analysis.data.preprocessing import pick_lap_time_column
+
 
 def compute_constructor_pace_ranking(df_laps, df_results, use_fuel_corrected=True):
     """Rank teams by median lap time across both of their drivers."""
-    col = (
-        "fuel_corrected_lap_sec"
-        if use_fuel_corrected and "fuel_corrected_lap_sec" in df_laps.columns
-        else "lap_time_sec"
-    )
-    team_cols = ["driver_id", "constructor_id", "constructor_name"]
+    col = pick_lap_time_column(df_laps, use_fuel_corrected)
+    team_cols = ["driver_id", "constructor_name"]
     laps = df_laps[df_laps["is_valid_representative_lap"]].merge(
         df_results[team_cols], on="driver_id", how="inner"
     )

@@ -1,22 +1,17 @@
-# Core Data Manipulation & Scientific Computing
+# Core data manipulation and scientific computing
 pandas==3.0.6
 numpy==2.5.4
 scipy==1.18.1
 
-# HTTP & API Requests
+# HTTP API requests
 requests==2.34.2
-urllib3==2.8.0
 
 # Visualization
 matplotlib==3.11.2
 seaborn==0.13.2
 plotly==7.1.0
 
-# Application & Interactive Presentation
+# Dashboard and notebook
 streamlit==1.67.0
 notebook==7.6.3
-nbconvert==7.17.2
 ipykernel==7.4.0
-
-# Testing
-pytest==9.2.0

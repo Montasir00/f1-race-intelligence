@@ -1,14 +1,4 @@
-"""Track position progression, gap to race leader, and grid-to-finish changes."""
-
-
-def compute_position_progression(df_laps):
-    """Build a pivot table of driver positions for every lap."""
-    return df_laps.pivot_table(
-        index="lap_number",
-        columns="driver_id",
-        values="position",
-        aggfunc="first",
-    )
+"""Gap to race leader and grid-to-finish position changes."""
 
 
 def compute_net_position_changes(df_results):

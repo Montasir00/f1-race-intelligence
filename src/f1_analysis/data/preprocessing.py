@@ -10,6 +10,13 @@ from f1_analysis.config import (
 )
 
 
+def pick_lap_time_column(df, use_fuel_corrected):
+    """Return 'fuel_corrected_lap_sec' if requested and available, else 'lap_time_sec'."""
+    if use_fuel_corrected and "fuel_corrected_lap_sec" in df.columns:
+        return "fuel_corrected_lap_sec"
+    return "lap_time_sec"
+
+
 def flag_pit_laps(df_laps, df_pitstops):
     """Mark pit entry laps (is_pit_in_lap) and pit exit laps (is_pit_out_lap)."""
     df = df_laps.copy()

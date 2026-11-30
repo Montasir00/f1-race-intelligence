@@ -4,21 +4,13 @@ Run from the project root:
     streamlit run app/dashboard.py
 """
 
-import os
 import sys
-import tempfile
 from pathlib import Path
-
-os.environ.setdefault("MPLCONFIGDIR", tempfile.gettempdir())
 
 SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
@@ -53,6 +45,7 @@ from f1_analysis.visualization.charts import (
     plot_position_progression,
     plot_tyre_degradation,
 )
+import matplotlib.pyplot as plt
 
 st.set_page_config(page_title="F1 Race Intelligence | UNIMI", layout="wide")
 st.title("F1 Race Intelligence")

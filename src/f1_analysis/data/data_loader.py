@@ -1,6 +1,5 @@
 """Turn raw API JSON into pandas DataFrames and load a full race dataset."""
 
-import numpy as np
 import pandas as pd
 
 from f1_analysis.data.api_client import DataFetchError, F1ApiClient
@@ -44,7 +43,6 @@ class F1DataLoader:
                 "round": int(r["round"]),
                 "race_name": r.get("raceName"),
                 "date": pd.to_datetime(r.get("date")),
-                "country": r.get("Circuit", {}).get("Location", {}).get("country"),
             })
         return pd.DataFrame(rows)
 
@@ -82,14 +80,12 @@ class F1DataLoader:
                 "driver_number": int(r["number"]) if r.get("number") else None,
                 "driver_code": driver.get("code"),
                 "driver_name": name,
-                "constructor_id": team.get("constructorId"),
                 "constructor_name": team.get("name"),
                 "grid": int(r["grid"]) if r.get("grid") else 0,
                 "laps": int(r["laps"]) if r.get("laps") else 0,
                 "status": r.get("status"),
                 "points": float(r.get("points", 0.0)),
                 "fastest_lap_time_str": fl_time,
-                "fastest_lap_sec": time_to_seconds(fl_time),
             })
         return pd.DataFrame(rows)
 
@@ -108,7 +104,6 @@ class F1DataLoader:
                     "lap_number": lap_num,
                     "driver_id": t.get("driverId"),
                     "position": int(t["position"]) if t.get("position") else None,
-                    "lap_time_str": t.get("time"),
                     "lap_time_sec": time_to_seconds(t.get("time")),
                 })
         df = pd.DataFrame(rows)
@@ -129,8 +124,6 @@ class F1DataLoader:
                 "driver_id": p.get("driverId"),
                 "lap": int(p["lap"]),
                 "stop_number": int(p["stop"]),
-                "time_of_day": p.get("time"),
-                "pit_lane_time_str": p.get("duration"),
                 "pit_lane_time_sec": time_to_seconds(p.get("duration")),
             })
         df = pd.DataFrame(rows)
@@ -170,9 +163,6 @@ class F1DataLoader:
             "lap_start",
             "lap_end",
         ]
-        for col in cols:
-            if col not in df.columns:
-                df[col] = np.nan
         return df[cols]
 
 

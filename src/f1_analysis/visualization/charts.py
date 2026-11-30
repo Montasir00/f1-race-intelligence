@@ -17,6 +17,7 @@ import seaborn as sns
 
 from f1_analysis.analysis.race_dynamics import compute_gap_to_leader
 from f1_analysis.config import COMPOUND_COLORS, CONSTRUCTOR_COLORS
+from f1_analysis.data.preprocessing import pick_lap_time_column
 
 sns.set_theme(style="whitegrid")
 
@@ -30,16 +31,9 @@ def team_color(constructor_name):
     return "#888888"
 
 
-def _pick_col(df, use_fuel_corrected):
-    """Pick the fuel-corrected or raw lap time column."""
-    if use_fuel_corrected and "fuel_corrected_lap_sec" in df.columns:
-        return "fuel_corrected_lap_sec"
-    return "lap_time_sec"
-
-
 def plot_driver_pace_distributions(df_laps, top_n=10, use_fuel_corrected=False):
     """Draw boxplots and individual lap points for the top_n fastest drivers."""
-    col = _pick_col(df_laps, use_fuel_corrected)
+    col = pick_lap_time_column(df_laps, use_fuel_corrected)
     laps = df_laps[df_laps["is_valid_representative_lap"]].dropna(subset=[col])
     order = laps.groupby("driver_id")[col].median().nsmallest(top_n).index.tolist()
     data = laps[laps["driver_id"].isin(order)]
@@ -77,7 +71,7 @@ def plot_driver_pace_distributions(df_laps, top_n=10, use_fuel_corrected=False):
 
 def plot_tyre_degradation(df_laps, use_fuel_corrected=True):
     """Plot lap time vs. tyre age colored by compound with linear trend lines."""
-    col = _pick_col(df_laps, use_fuel_corrected)
+    col = pick_lap_time_column(df_laps, use_fuel_corrected)
     laps = df_laps[df_laps["is_valid_representative_lap"]].dropna(
         subset=[col, "tyre_age", "compound"]
     )

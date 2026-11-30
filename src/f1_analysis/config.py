@@ -4,9 +4,7 @@ from pathlib import Path
 
 # Project folders (config.py is in src/f1_analysis/, so parents[2] is the root)
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = PROJECT_ROOT / "data"
-RAW_DATA_DIR = DATA_DIR / "raw"
-PROCESSED_DATA_DIR = DATA_DIR / "processed"
+RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
 JOLPICA_BASE_URL = "https://api.jolpi.ca/ergast/f1"
 OPENF1_BASE_URL = "https://api.openf1.org/v1"
