@@ -12,27 +12,17 @@ if "ipykernel" not in sys.modules:
     matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
 import seaborn as sns
 
 from f1_analysis.analysis.race_dynamics import compute_gap_to_leader
 from f1_analysis.config import COMPOUND_COLORS, CONSTRUCTOR_COLORS
-from f1_analysis.utils.validation import pace_column, representative_laps
 
 sns.set_theme(style="whitegrid")
 
 
-def team_color(constructor_name: str) -> str:
-    """Return the hex color for a team name (or grey if not found).
-
-    Args:
-        constructor_name: Name of the constructor.
-
-    Returns:
-        Hex color string.
-    """
+def team_color(constructor_name):
+    """Return the hex color for a team name (or grey if not found)."""
     name = str(constructor_name).lower()
     for key, color in CONSTRUCTOR_COLORS.items():
         if key in name:
@@ -40,47 +30,21 @@ def team_color(constructor_name: str) -> str:
     return "#888888"
 
 
-def _empty_figure(message: str, figsize: tuple[int, int] = (8, 3)) -> plt.Figure:
-    """Create a simple figure with a text message when data is missing."""
-    fig, ax = plt.subplots(figsize=figsize)
-    ax.text(0.5, 0.5, message, ha="center", va="center")
-    ax.set_axis_off()
-    return fig
+def _pick_col(df, use_fuel_corrected):
+    """Pick the fuel-corrected or raw lap time column."""
+    if use_fuel_corrected and "fuel_corrected_lap_sec" in df.columns:
+        return "fuel_corrected_lap_sec"
+    return "lap_time_sec"
 
 
-def _pace_label(col: str) -> str:
-    """Return the y-axis label for raw or fuel-corrected lap times."""
-    if col == "fuel_corrected_lap_sec":
-        return "Fuel-corrected lap time (s)"
-    return "Lap time (s)"
-
-
-def plot_driver_pace_distributions(
-    df_laps: pd.DataFrame,
-    top_n: int = 10,
-    use_fuel_corrected: bool = False,
-    figsize: tuple[int, int] = (12, 6),
-) -> plt.Figure:
-    """Draw boxplots and individual lap points for the top_n fastest drivers.
-
-    Args:
-        df_laps: Lap DataFrame.
-        top_n: Number of drivers to display.
-        use_fuel_corrected: If True, plot fuel_corrected_lap_sec.
-        figsize: Figure size in inches.
-
-    Returns:
-        Matplotlib Figure.
-    """
-    col = pace_column(df_laps, use_fuel_corrected)
-    laps = representative_laps(df_laps).dropna(subset=[col])
-    if laps.empty:
-        return _empty_figure("No representative laps available")
-
+def plot_driver_pace_distributions(df_laps, top_n=10, use_fuel_corrected=False):
+    """Draw boxplots and individual lap points for the top_n fastest drivers."""
+    col = _pick_col(df_laps, use_fuel_corrected)
+    laps = df_laps[df_laps["is_valid_representative_lap"]].dropna(subset=[col])
     order = laps.groupby("driver_id")[col].median().nsmallest(top_n).index.tolist()
     data = laps[laps["driver_id"].isin(order)]
 
-    fig, ax = plt.subplots(figsize=figsize)
+    fig, ax = plt.subplots(figsize=(12, 6))
     sns.boxplot(
         data=data,
         x="driver_id",
@@ -103,41 +67,25 @@ def plot_driver_pace_distributions(
         jitter=0.2,
         ax=ax,
     )
-    ax.set_title(f"Lap-time distribution, top {len(order)} drivers by median pace")
+    ax.set_title(f"Lap-time distribution (top {len(order)} drivers by median pace)")
     ax.set_xlabel("Driver")
-    ax.set_ylabel(_pace_label(col))
+    ax.set_ylabel("Lap time (s)")
     ax.tick_params(axis="x", rotation=35)
     fig.tight_layout()
     return fig
 
 
-def plot_tyre_degradation(
-    df_laps_with_stints: pd.DataFrame,
-    use_fuel_corrected: bool = True,
-    figsize: tuple[int, int] = (11, 6),
-) -> plt.Figure:
-    """Plot lap time vs. tyre age colored by compound with linear trend lines.
-
-    Args:
-        df_laps_with_stints: Lap DataFrame with compound and tyre_age columns.
-        use_fuel_corrected: If True, plot fuel_corrected_lap_sec.
-        figsize: Figure size in inches.
-
-    Returns:
-        Matplotlib Figure.
-    """
-    col = pace_column(df_laps_with_stints, use_fuel_corrected)
-    laps = representative_laps(df_laps_with_stints)
-    if "compound" not in laps:
-        return _empty_figure("No tyre data available")
-    laps = laps.dropna(subset=[col, "tyre_age", "compound"])
+def plot_tyre_degradation(df_laps, use_fuel_corrected=True):
+    """Plot lap time vs. tyre age colored by compound with linear trend lines."""
+    col = _pick_col(df_laps, use_fuel_corrected)
+    laps = df_laps[df_laps["is_valid_representative_lap"]].dropna(
+        subset=[col, "tyre_age", "compound"]
+    )
     laps = laps[laps["compound"] != "UNKNOWN"]
-    if laps.empty:
-        return _empty_figure("No tyre data available")
 
-    fig, ax = plt.subplots(figsize=figsize)
+    fig, ax = plt.subplots(figsize=(11, 6))
     for compound, g in laps.groupby("compound"):
-        color = COMPOUND_COLORS.get(compound, COMPOUND_COLORS["UNKNOWN"])
+        color = COMPOUND_COLORS.get(compound, "#808080")
         ax.scatter(
             g["tyre_age"],
             g[col],
@@ -153,42 +101,30 @@ def plot_tyre_degradation(
             xs = np.linspace(g["tyre_age"].min(), g["tyre_age"].max(), 50)
             ax.plot(xs, intercept + slope * xs, color="black", linestyle="--", linewidth=1)
             ax.plot(xs, intercept + slope * xs, color=color, linewidth=2.5, alpha=0.8)
+
     ax.set_title("Lap time vs. tyre age by compound")
-    ax.set_xlabel("Tyre age (laps completed on the set)")
-    ax.set_ylabel(_pace_label(col))
+    ax.set_xlabel("Tyre age (laps completed on set)")
+    ax.set_ylabel("Lap time (s)")
     ax.legend(title="Compound")
     fig.tight_layout()
     return fig
 
 
-def plot_position_progression(
-    df_laps: pd.DataFrame,
-    top_n: int = 10,
-    figsize: tuple[int, int] = (13, 7),
-) -> plt.Figure:
-    """Plot lap-by-lap track position for the top_n finishers.
-
-    Args:
-        df_laps: Lap DataFrame with lap_number, driver_id, and position.
-        top_n: Number of drivers to plot.
-        figsize: Figure size in inches.
-
-    Returns:
-        Matplotlib Figure.
-    """
-    if df_laps.empty or "position" not in df_laps:
-        return _empty_figure("No position data available")
+def plot_position_progression(df_laps, top_n=10):
+    """Plot lap-by-lap track position for the top_n finishers."""
     last = df_laps.sort_values("lap_number").groupby("driver_id").tail(1)
-    sorted_last = last.sort_values(["lap_number", "position"], ascending=[False, True])
-    drivers = sorted_last.head(top_n)["driver_id"]
+    drivers = last.sort_values(["lap_number", "position"], ascending=[False, True]).head(top_n)[
+        "driver_id"
+    ]
 
-    fig, ax = plt.subplots(figsize=figsize)
+    fig, ax = plt.subplots(figsize=(13, 7))
     palette = sns.color_palette("tab20", n_colors=len(drivers))
     for color, driver in zip(palette, drivers):
         d = df_laps[df_laps["driver_id"] == driver].sort_values("lap_number")
         ax.plot(d["lap_number"], d["position"], label=driver, color=color, linewidth=2)
+
     max_pos = int(df_laps["position"].max())
-    ax.set_ylim(max_pos + 0.5, 0.5)  # put P1 at the top
+    ax.set_ylim(max_pos + 0.5, 0.5)  # P1 at the top
     ax.set_yticks(range(1, max_pos + 1))
     ax.set_title("Position by lap")
     ax.set_xlabel("Lap")
@@ -198,79 +134,46 @@ def plot_position_progression(
     return fig
 
 
-def plot_pit_stop_times(
-    pit_summary: pd.DataFrame,
-    figsize: tuple[int, int] = (11, 5),
-) -> plt.Figure:
-    """Plot horizontal bars of median pit-lane time per driver.
-
-    Args:
-        pit_summary: DataFrame from compute_pit_stop_summary.
-        figsize: Figure size in inches.
-
-    Returns:
-        Matplotlib Figure.
-    """
-    if pit_summary.empty or "median_pit_lane_sec" not in pit_summary:
-        return _empty_figure("No pit-stop data available")
+def plot_pit_stop_times(pit_summary):
+    """Plot horizontal bars of median pit-lane time per driver."""
     data = pit_summary.dropna(subset=["median_pit_lane_sec"]).sort_values("median_pit_lane_sec")
-    teams = data.get("constructor_name", pd.Series([""] * len(data)))
-    colors = [team_color(c) for c in teams]
-    fig, ax = plt.subplots(figsize=figsize)
+    colors = [team_color(c) for c in data["constructor_name"]]
+
+    fig, ax = plt.subplots(figsize=(11, 5))
     ax.barh(data["driver_id"], data["median_pit_lane_sec"], color=colors, edgecolor="black")
     ax.invert_yaxis()
-    min_t = data["median_pit_lane_sec"].min() * 0.95
-    max_t = data["median_pit_lane_sec"].max() * 1.02
-    ax.set_xlim(min_t, max_t)
-    ax.set_title("Median pit-lane time per driver (entry to exit, anomalous stops excluded)")
+    ax.set_xlim(
+        data["median_pit_lane_sec"].min() * 0.95,
+        data["median_pit_lane_sec"].max() * 1.02,
+    )
+    ax.set_title("Median pit-lane time per driver (entry to exit)")
     ax.set_xlabel("Pit-lane time (s)")
     fig.tight_layout()
     return fig
 
 
-def plot_constructor_pace(
-    team_pace: pd.DataFrame,
-    figsize: tuple[int, int] = (11, 5),
-) -> plt.Figure:
-    """Plot each constructor's median lap gap to the fastest team.
-
-    Args:
-        team_pace: DataFrame from compute_constructor_pace_ranking.
-        figsize: Figure size in inches.
-
-    Returns:
-        Matplotlib Figure.
-    """
-    if team_pace.empty:
-        return _empty_figure("No constructor data available")
+def plot_constructor_pace(team_pace):
+    """Plot each constructor's median lap gap to the fastest team."""
     data = team_pace.sort_values("gap_to_fastest_sec")
-    fig, ax = plt.subplots(figsize=figsize)
     colors = [team_color(c) for c in data["constructor_name"]]
+
+    fig, ax = plt.subplots(figsize=(11, 5))
     ax.barh(data["constructor_name"], data["gap_to_fastest_sec"], color=colors, edgecolor="black")
     ax.invert_yaxis()
-    ax.set_title("Constructor race pace: gap to fastest team (median representative lap)")
+    ax.set_title("Constructor race pace: gap to fastest team (median lap)")
     ax.set_xlabel("Gap (s)")
     fig.tight_layout()
     return fig
 
 
-def create_interactive_gap_chart(df_laps: pd.DataFrame, top_n: int = 8) -> go.Figure:
-    """Create an interactive Plotly chart of time gap to the race leader.
-
-    Args:
-        df_laps: Lap DataFrame with lap_number, driver_id, and lap_time_sec.
-        top_n: Number of drivers to show.
-
-    Returns:
-        Plotly Figure.
-    """
+def create_interactive_gap_chart(df_laps, top_n=8):
+    """Create an interactive Plotly chart of time gap to the race leader."""
     gaps = compute_gap_to_leader(df_laps)
-    if gaps.empty:
-        return go.Figure()
     last_lap = gaps.groupby("driver_id")["lap_number"].max()
     final = gaps[gaps["lap_number"] == gaps["driver_id"].map(last_lap)]
-    sorted_final = final.sort_values(["lap_number", "position"], ascending=[False, True])
-    drivers = sorted_final.head(top_n)["driver_id"]
+    drivers = final.sort_values(["lap_number", "position"], ascending=[False, True]).head(top_n)[
+        "driver_id"
+    ]
     fig = px.line(
         gaps[gaps["driver_id"].isin(drivers)],
         x="lap_number",
@@ -288,17 +191,8 @@ def create_interactive_gap_chart(df_laps: pd.DataFrame, top_n: int = 8) -> go.Fi
     return fig
 
 
-def create_season_points_chart(season_points: pd.DataFrame) -> go.Figure:
-    """Create an interactive Plotly line chart of cumulative team points over rounds.
-
-    Args:
-        season_points: DataFrame from compute_season_constructor_points.
-
-    Returns:
-        Plotly Figure.
-    """
-    if season_points.empty:
-        return go.Figure()
+def create_season_points_chart(season_points):
+    """Create an interactive Plotly line chart of cumulative team points over rounds."""
     teams = season_points["constructor_name"].unique()
     return px.line(
         season_points,
@@ -312,6 +206,6 @@ def create_season_points_chart(season_points: pd.DataFrame) -> go.Figure:
             "cumulative_points": "Cumulative points",
             "constructor_name": "Team",
         },
-        title="Constructor points over the season (race results only)",
+        title="Constructor points over the season",
         template="plotly_white",
     )

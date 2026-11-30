@@ -1,6 +1,4 @@
-"""Data cleaning, fuel correction, and tyre stint merging functions."""
-
-import logging
+"""Data cleaning, fuel correction, and tyre stint merging."""
 
 import numpy as np
 import pandas as pd
@@ -10,163 +8,88 @@ from f1_analysis.config import (
     SLOW_LAP_THRESHOLD_FACTOR,
     START_FUEL_KG,
 )
-from f1_analysis.utils.validation import require_columns
-
-logger = logging.getLogger(__name__)
 
 
-def flag_pit_laps(df_laps: pd.DataFrame, df_pitstops: pd.DataFrame) -> pd.DataFrame:
-    """Mark pit entry laps (is_pit_in_lap) and pit exit laps (is_pit_out_lap).
-
-    Args:
-        df_laps: Lap DataFrame with driver_id and lap_number.
-        df_pitstops: Pit stop DataFrame with driver_id and lap.
-
-    Returns:
-        Copy of df_laps with two boolean columns added.
-    """
-    require_columns(df_laps, ["driver_id", "lap_number"], "df_laps")
+def flag_pit_laps(df_laps, df_pitstops):
+    """Mark pit entry laps (is_pit_in_lap) and pit exit laps (is_pit_out_lap)."""
     df = df_laps.copy()
     if df_pitstops is None or df_pitstops.empty:
         df["is_pit_in_lap"] = False
         df["is_pit_out_lap"] = False
         return df
 
-    stops = df_pitstops.dropna(subset=["driver_id", "lap"])
-    in_keys = set(zip(stops["driver_id"], stops["lap"].astype(int)))
-    out_keys = {(d, lap + 1) for d, lap in in_keys}
-    keys = list(zip(df["driver_id"], df["lap_number"]))
-    df["is_pit_in_lap"] = [k in in_keys for k in keys]
-    df["is_pit_out_lap"] = [k in out_keys for k in keys]
+    in_pairs = set(zip(df_pitstops["driver_id"], df_pitstops["lap"]))
+    out_pairs = {(driver, lap + 1) for driver, lap in in_pairs}
+    lap_pairs = list(zip(df["driver_id"], df["lap_number"]))
+
+    df["is_pit_in_lap"] = [pair in in_pairs for pair in lap_pairs]
+    df["is_pit_out_lap"] = [pair in out_pairs for pair in lap_pairs]
     return df
 
 
-def clean_lap_times(
-    df_laps: pd.DataFrame,
-    threshold_factor: float = SLOW_LAP_THRESHOLD_FACTOR,
-    exclude_first_lap: bool = True,
-) -> pd.DataFrame:
-    """Flag non-representative laps (Lap 1, pit laps, slow laps) without deleting rows.
-
-    Args:
-        df_laps: Lap DataFrame with driver_id, lap_number, and lap_time_sec.
-        threshold_factor: Multiplier above a driver's median pace used to flag slow laps.
-        exclude_first_lap: If True, mark lap 1 as non-representative.
-
-    Returns:
-        Copy of df_laps with exclusion_reason and is_valid_representative_lap columns.
-    """
-    require_columns(df_laps, ["driver_id", "lap_number", "lap_time_sec"], "df_laps")
+def clean_lap_times(df_laps, threshold_factor=SLOW_LAP_THRESHOLD_FACTOR):
+    """Flag Lap 1, pit laps, and slow laps (>1.07x driver median) without dropping rows."""
     df = df_laps.copy()
     reason = pd.Series(pd.NA, index=df.index, dtype="object")
 
-    missing = df["lap_time_sec"].isna() | (df["lap_time_sec"] <= 0)
-    reason[missing] = "missing_time"
+    reason[df["lap_time_sec"].isna()] = "missing_time"
+    reason[reason.isna() & (df["lap_number"] == 1)] = "first_lap"
 
-    if exclude_first_lap:
-        reason[reason.isna() & (df["lap_number"] == 1)] = "first_lap"
-
-    pit_cols = (("is_pit_in_lap", "pit_in_lap"), ("is_pit_out_lap", "pit_out_lap"))
-    for col, label in pit_cols:
-        if col in df.columns:
-            reason[reason.isna() & df[col].astype(bool)] = label
+    if "is_pit_in_lap" in df.columns:
+        reason[reason.isna() & df["is_pit_in_lap"]] = "pit_in_lap"
+    if "is_pit_out_lap" in df.columns:
+        reason[reason.isna() & df["is_pit_out_lap"]] = "pit_out_lap"
 
     # Compare remaining laps against each driver's median lap time
-    candidate = reason.isna()
-    medians = df.loc[candidate].groupby("driver_id")["lap_time_sec"].median()
+    valid_so_far = reason.isna()
+    medians = df[valid_so_far].groupby("driver_id")["lap_time_sec"].median()
     cutoff = df["driver_id"].map(medians) * threshold_factor
-    reason[candidate & (df["lap_time_sec"] > cutoff)] = "slow_lap"
+    reason[valid_so_far & (df["lap_time_sec"] > cutoff)] = "slow_lap"
 
     df["exclusion_reason"] = reason
     df["is_valid_representative_lap"] = reason.isna()
     return df
 
 
-def apply_fuel_correction(
-    df_laps: pd.DataFrame,
-    total_race_laps: int | None = None,
-    fuel_effect_sec_per_kg: float = FUEL_EFFECT_SEC_PER_KG,
-    start_fuel_kg: float = START_FUEL_KG,
-) -> pd.DataFrame:
-    """Adjust lap times for fuel burn-off so all laps reflect the lap-1 fuel weight.
-
-    Args:
-        df_laps: Lap DataFrame with lap_number and lap_time_sec.
-        total_race_laps: Total laps in the race (defaults to max lap_number).
-        fuel_effect_sec_per_kg: Seconds gained per kg of fuel burned.
-        start_fuel_kg: Estimated starting fuel load in kg.
-
-    Returns:
-        Copy of df_laps with fuel_corrected_lap_sec added.
-    """
-    require_columns(df_laps, ["lap_number", "lap_time_sec"], "df_laps")
+def apply_fuel_correction(df_laps):
+    """Add fuel_corrected_lap_sec normalized to Lap-1 fuel load."""
     df = df_laps.copy()
-    if df.empty:
-        df["fuel_corrected_lap_sec"] = np.nan
-        return df
-    if total_race_laps is None:
-        total_race_laps = int(df["lap_number"].max())
-    if total_race_laps <= 0:
-        raise ValueError("total_race_laps must be positive")
-
-    correction_per_lap = fuel_effect_sec_per_kg * start_fuel_kg / total_race_laps
+    total_laps = int(df["lap_number"].max())
+    correction_per_lap = (FUEL_EFFECT_SEC_PER_KG * START_FUEL_KG) / total_laps
     df["fuel_corrected_lap_sec"] = (
         df["lap_time_sec"] + (df["lap_number"] - 1) * correction_per_lap
     )
-    df.attrs["fuel_correction_sec_per_lap"] = correction_per_lap
     return df
 
 
-def merge_laps_with_stints(
-    df_laps: pd.DataFrame,
-    df_stints: pd.DataFrame,
-    df_results: pd.DataFrame,
-) -> pd.DataFrame:
-    """Attach tyre compound, stint_number, and tyre_age to each lap.
-
-    Args:
-        df_laps: Lap DataFrame from Jolpica.
-        df_stints: Tyre stint DataFrame from OpenF1.
-        df_results: Race results DataFrame (maps driver_id to driver_number).
-
-    Returns:
-        Copy of df_laps with compound, stint_number, and tyre_age columns.
-    """
-    require_columns(df_laps, ["driver_id", "lap_number"], "df_laps")
+def merge_laps_with_stints(df_laps, df_stints, df_results):
+    """Join OpenF1 tyre compound, stint_number, and tyre_age onto Jolpica laps."""
     df = df_laps.copy()
-    df["_row"] = np.arange(len(df))
+    if df_stints.empty or df_results.empty:
+        df["compound"] = np.nan
+        df["stint_number"] = np.nan
+        df["tyre_age"] = np.nan
+        return df
 
-    if df_stints is None or df_stints.empty or df_results is None or df_results.empty:
-        logger.warning("No stint data: compound and tyre_age left as NaN")
-        df["compound"], df["stint_number"], df["tyre_age"] = np.nan, np.nan, np.nan
-        return df.drop(columns="_row")
-
-    # Map Jolpica driver_id to OpenF1 driver_number
-    valid_res = df_results.dropna(subset=["driver_number"])
-    mapping = valid_res.set_index("driver_id")["driver_number"]
-    df["driver_number"] = df["driver_id"].map(mapping)
+    # Map Jolpica driver_id to OpenF1 driver_number using the race results table
+    num_map = df_results.set_index("driver_id")["driver_number"]
+    df["driver_number"] = df["driver_id"].map(num_map)
 
     stints = df_stints.copy()
     stints["lap_end"] = stints["lap_end"].fillna(df["lap_number"].max())
     stints["tyre_age_at_start"] = stints["tyre_age_at_start"].fillna(0)
 
-    joined = df[["_row", "driver_number", "lap_number"]].merge(
-        stints,
-        on="driver_number",
-        how="inner",
+    merged = df.merge(stints, on="driver_number", how="left")
+    in_stint = (merged["lap_number"] >= merged["lap_start"]) & (
+        merged["lap_number"] <= merged["lap_end"]
     )
-    in_range = (joined["lap_number"] >= joined["lap_start"]) & (
-        joined["lap_number"] <= joined["lap_end"]
+    matched = merged[in_stint].copy()
+    matched = matched.sort_values("stint_number").drop_duplicates(
+        subset=["driver_id", "lap_number"], keep="last"
     )
-    joined = joined[in_range]
-    joined = joined.sort_values("stint_number").drop_duplicates("_row", keep="last")
-    joined["tyre_age"] = (
-        joined["tyre_age_at_start"] + (joined["lap_number"] - joined["lap_start"]) + 1
+    matched["tyre_age"] = (
+        matched["tyre_age_at_start"] + (matched["lap_number"] - matched["lap_start"]) + 1
     )
 
-    stint_cols = ["_row", "compound", "stint_number", "tyre_age"]
-    df = df.merge(joined[stint_cols], on="_row", how="left")
-    n_unmatched = int(df["compound"].isna().sum())
-    if n_unmatched:
-        logger.info("%d laps did not match any stint", n_unmatched)
-    return df.drop(columns="_row")
+    keep_cols = ["driver_id", "lap_number", "compound", "stint_number", "tyre_age"]
+    return df.merge(matched[keep_cols], on=["driver_id", "lap_number"], how="left")
