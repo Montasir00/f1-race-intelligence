@@ -84,7 +84,6 @@ def cached_rounds_on_disk(year):
     return tuple(sorted(rounds))
 
 
-# Sidebar controls
 st.sidebar.header("Grand Prix Selection")
 selected_year = st.sidebar.selectbox("Season", [2024, 2023], index=0)
 

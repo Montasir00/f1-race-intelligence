@@ -16,7 +16,6 @@ def compute_compound_degradation(df_laps, use_fuel_corrected=True):
     if laps.empty:
         return pd.DataFrame()
 
-    # Keep stints with at least 5 clean laps
     keys = ["driver_id", "stint_number"]
     stint_sizes = laps.groupby(keys)[col].transform("size")
     laps = laps[stint_sizes >= 5].copy()

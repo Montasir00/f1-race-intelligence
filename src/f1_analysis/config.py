@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-# Project folders (config.py is in src/f1_analysis/, so parents[2] is the root)
+# parents[2] is the project root
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
@@ -12,11 +12,9 @@ OPENF1_BASE_URL = "https://api.openf1.org/v1"
 DEFAULT_TIMEOUT = 20
 JOLPICA_PAGE_LIMIT = 100
 
-# Fuel burn approximation: ~0.03 s per kg, with a 100 kg starting fuel load
 FUEL_EFFECT_SEC_PER_KG = 0.03
 START_FUEL_KG = 100.0
 
-# Thresholds for flagging slow laps and unusual pit stops
 SLOW_LAP_THRESHOLD_FACTOR = 1.07
 PIT_OUTLIER_FACTOR = 2.0
 

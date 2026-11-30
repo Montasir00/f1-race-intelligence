@@ -47,7 +47,6 @@ def clean_lap_times(df_laps, threshold_factor=SLOW_LAP_THRESHOLD_FACTOR):
     if "is_pit_out_lap" in df.columns:
         reason[reason.isna() & df["is_pit_out_lap"]] = "pit_out_lap"
 
-    # Compare remaining laps against each driver's median lap time
     valid_so_far = reason.isna()
     medians = df[valid_so_far].groupby("driver_id")["lap_time_sec"].median()
     cutoff = df["driver_id"].map(medians) * threshold_factor
@@ -78,7 +77,7 @@ def merge_laps_with_stints(df_laps, df_stints, df_results):
         df["tyre_age"] = np.nan
         return df
 
-    # Map Jolpica driver_id to OpenF1 driver_number using the race results table
+    # Map Jolpica driver_id to OpenF1 driver_number
     num_map = df_results.set_index("driver_id")["driver_number"]
     df["driver_number"] = df["driver_id"].map(num_map)
 
