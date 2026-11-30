@@ -63,7 +63,7 @@ def plot_driver_pace_distributions(df_laps, top_n=10, use_fuel_corrected=False):
     )
     ax.set_title(f"Lap-time distribution (top {len(order)} drivers by median pace)")
     ax.set_xlabel("Driver")
-    ax.set_ylabel("Lap time (s)")
+    ax.set_ylabel("Fuel-corrected lap time (s)" if col == "fuel_corrected_lap_sec" else "Lap time (s)")
     ax.tick_params(axis="x", rotation=35)
     fig.tight_layout()
     return fig
@@ -98,7 +98,7 @@ def plot_tyre_degradation(df_laps, use_fuel_corrected=True):
 
     ax.set_title("Lap time vs. tyre age by compound")
     ax.set_xlabel("Tyre age (laps completed on set)")
-    ax.set_ylabel("Lap time (s)")
+    ax.set_ylabel("Fuel-corrected lap time (s)" if col == "fuel_corrected_lap_sec" else "Lap time (s)")
     ax.legend(title="Compound")
     fig.tight_layout()
     return fig
